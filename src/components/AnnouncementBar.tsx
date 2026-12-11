@@ -1,35 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useStore } from '../context/StoreContext';
 
 const ROTATION_MS = 5500;
 
+const MESSAGES = [
+  'Two ways to shop: Pre-Order With Tabsah from China, or Available Goods ready in Nigeria.',
+  'Pre-Order items arrive in about 3 months. Pay for your goods today and pay shipping when they land.',
+  'Available Goods are already in Nigeria for fast delivery or pickup.',
+];
+
 export const AnnouncementBar: React.FC = () => {
-  const { settings } = useStore();
   const [index, setIndex] = useState(0);
   const [timerSeed, setTimerSeed] = useState(0);
 
-  const optionsLabel = settings.upfrontOptions.map((pct) => `${pct}%`).join(', ');
-  const messages = [
-    `November and December 2026 Pre-Orders are open. Pay ${optionsLabel} upfront at checkout.`,
-    'Every order is inspected in Lagos before your balance is due.',
-    'Track your order in your dashboard, and pay any remaining balance when it arrives.',
-  ];
-
   useEffect(() => {
     const id = window.setInterval(() => {
-      setIndex((prev) => (prev + 1) % messages.length);
+      setIndex((prev) => (prev + 1) % MESSAGES.length);
     }, ROTATION_MS);
     return () => window.clearInterval(id);
-  }, [messages.length, timerSeed]);
+  }, [timerSeed]);
 
   const handlePrev = () => {
-    setIndex((prev) => (prev - 1 + messages.length) % messages.length);
+    setIndex((prev) => (prev - 1 + MESSAGES.length) % MESSAGES.length);
     setTimerSeed((s) => s + 1);
   };
 
   const handleNext = () => {
-    setIndex((prev) => (prev + 1) % messages.length);
+    setIndex((prev) => (prev + 1) % MESSAGES.length);
     setTimerSeed((s) => s + 1);
   };
 
@@ -50,7 +47,7 @@ export const AnnouncementBar: React.FC = () => {
         </button>
 
         <div className="flex-1 min-w-0 grid grid-cols-1 grid-rows-1 items-center">
-          {messages.map((msg, i) => {
+          {MESSAGES.map((msg, i) => {
             const active = i === index;
             return (
               <p

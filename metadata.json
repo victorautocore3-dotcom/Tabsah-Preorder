@@ -1,6 +1,6 @@
 {
   "name": "Pre Order With Tabsah",
-  "description": "Curated Nigerian pre-order store. Secure quality products with a deposit and pay the balance before delivery.",
+  "description": "Pre-Order With Tabsah and Available Goods. Order quality goods from China or shop items already in stock in Nigeria.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

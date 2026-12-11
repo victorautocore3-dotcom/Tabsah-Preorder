@@ -44,21 +44,41 @@ import { NIGHTIE_HEART_PYJAMA_03 } from '../assets/images/nightieHeartPyjama03';
 import { NIGHTIE_HEART_PYJAMA_04 } from '../assets/images/nightieHeartPyjama04';
 import { NIGHTIE_HEART_PYJAMA_05 } from '../assets/images/nightieHeartPyjama05';
 
+export type ListingType = 'preorder' | 'available';
+
 export type OrderStatus =
   | 'Awaiting payment'
+  | 'goods_paid'
+  | 'arrived'
+  | 'shipping_paid'
+  | 'delivered'
+  // Legacy statuses kept for older test orders already in the database
   | 'Deposit paid, waiting for stock'
   | 'Balance due'
   | 'Fully paid'
   | 'Shipped'
   | 'Delivered';
 
-export const ORDER_STATUS_STEPS: OrderStatus[] = [
-  'Deposit paid, waiting for stock',
-  'Balance due',
-  'Fully paid',
-  'Shipped',
-  'Delivered',
+export const ADMIN_ORDER_STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
+  { value: 'Awaiting payment', label: 'Awaiting payment' },
+  { value: 'goods_paid', label: 'Goods paid' },
+  { value: 'arrived', label: 'Arrived (shipping due)' },
+  { value: 'shipping_paid', label: 'Shipping paid' },
+  { value: 'delivered', label: 'Delivered' },
 ];
+
+export const PREORDER_PROGRESS_STEPS = [
+  'Goods paid',
+  'On the way from China',
+  'Arrived, pay shipping',
+  'Delivered',
+] as const;
+
+export const AVAILABLE_PROGRESS_STEPS = [
+  'Paid in full',
+  'Preparing delivery',
+  'Delivered',
+] as const;
 
 export interface Category {
   id: string;
@@ -78,9 +98,10 @@ export interface Product {
   slug: string;
   name: string;
   categorySlug: string;
+  listingType: ListingType;
   priceNaira: number;
   variants?: ProductVariant[];
-  expectedArrivalDate: string; // e.g. "2026-12-06"
+  expectedArrivalDate: string; // Used for available goods if set; optional for pre-order
   batchCode: string;
   isPreOrderOpen: boolean;
   featured: boolean;
@@ -104,6 +125,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber: string;
+  orderType: ListingType;
   customerId: string;
   customerName: string;
   customerEmail: string;
@@ -115,11 +137,13 @@ export interface Order {
   deliveryState: string;
   deliveryNote: string;
   createdAt: string; // ISO date string YYYY-MM-DD
-  expectedArrivalDate: string; // Latest arrival date among items
+  expectedArrivalDate: string;
   items: OrderItem[];
   subtotalNaira: number;
   deliveryFeeNaira: number;
   fullTotalNaira: number;
+  shippingFeeNaira: number;
+  shippingPaidNaira: number;
   depositPercentageApplied: number;
   depositPaidNaira: number;
   balanceRemainingNaira: number;
@@ -132,7 +156,7 @@ export interface PaymentRecord {
   orderId: string;
   orderNumber: string;
   customerName: string;
-  type: 'Deposit' | 'Balance' | 'Full Payment';
+  type: 'Goods' | 'Shipping' | 'Deposit' | 'Balance' | 'Full Payment';
   amountNaira: number;
   date: string; // YYYY-MM-DD
   method: string;
@@ -162,6 +186,7 @@ export function formatNaira(amount: number): string {
 }
 
 export function formatArrivalDate(isoDate: string): string {
+  if (!isoDate) return '';
   const parts = isoDate.split('-');
   if (parts.length !== 3) return isoDate;
   const year = Number(parts[0]);
@@ -175,11 +200,124 @@ export function formatArrivalDate(isoDate: string): string {
   return `${day} ${monthName} ${year}`;
 }
 
-export function calculateDepositAndBalance(fullTotal: number, depositPercentage: number) {
-  const clamped = Math.max(10, Math.min(100, depositPercentage));
-  const deposit = Math.round((fullTotal * clamped) / 100);
-  const balance = Math.max(0, fullTotal - deposit);
-  return { deposit, balance };
+export function normalizeOrderStatus(status: string): string {
+  return String(status ?? '').trim().toLowerCase();
+}
+
+export function isOrderDelivered(order: Order): boolean {
+  return normalizeOrderStatus(order.status) === 'delivered';
+}
+
+export function isOrderShippingPaid(order: Order): boolean {
+  const s = normalizeOrderStatus(order.status);
+  if (s === 'shipping_paid' || s === 'delivered' || s === 'shipped') return true;
+  return order.shippingFeeNaira > 0 && order.shippingPaidNaira >= order.shippingFeeNaira;
+}
+
+export function isOrderArrivedAwaitingShipping(order: Order): boolean {
+  const s = normalizeOrderStatus(order.status);
+  return (
+    order.orderType === 'preorder' &&
+    s === 'arrived' &&
+    order.shippingFeeNaira > 0 &&
+    order.shippingPaidNaira < order.shippingFeeNaira
+  );
+}
+
+export function isOrderGoodsPaid(order: Order): boolean {
+  const s = normalizeOrderStatus(order.status);
+  if (s === 'awaiting payment') return false;
+  if (
+    s === 'goods_paid' ||
+    s === 'arrived' ||
+    s === 'shipping_paid' ||
+    s === 'delivered' ||
+    s === 'fully paid' ||
+    s === 'shipped'
+  ) {
+    return true;
+  }
+  return order.depositPaidNaira > 0 && order.balanceRemainingNaira <= 0;
+}
+
+export function isOrderAwaitingGoodsPayment(order: Order): boolean {
+  const s = normalizeOrderStatus(order.status);
+  return s === 'awaiting payment' || (!isOrderGoodsPaid(order) && order.depositPaidNaira <= 0);
+}
+
+export function getGoodsPaidAmount(order: Order): number {
+  if (order.depositPaidNaira > 0) return order.depositPaidNaira;
+  if (isOrderGoodsPaid(order)) return order.fullTotalNaira;
+  return 0;
+}
+
+export function getShippingPaidAmount(order: Order): number {
+  if (order.shippingPaidNaira > 0) return order.shippingPaidNaira;
+  const s = normalizeOrderStatus(order.status);
+  if ((s === 'shipping_paid' || s === 'delivered') && order.shippingFeeNaira > 0) {
+    return order.shippingFeeNaira;
+  }
+  return 0;
+}
+
+export function isLegacyPartialOrder(order: Order): boolean {
+  return (
+    order.depositPercentageApplied > 0 &&
+    order.depositPercentageApplied < 100 &&
+    order.balanceRemainingNaira > 0 &&
+    order.depositPaidNaira > 0
+  );
+}
+
+export function formatCustomerOrderStatus(order: Order): string {
+  const s = normalizeOrderStatus(order.status);
+  if (s === 'awaiting payment') return 'Awaiting payment';
+  if (s === 'goods_paid' || s === 'fully paid') {
+    return order.orderType === 'preorder'
+      ? 'Goods paid, on the way from China'
+      : 'Paid in full';
+  }
+  if (s === 'arrived') {
+    return order.shippingFeeNaira > 0
+      ? 'Arrived in Nigeria, pay shipping fee'
+      : 'Arrived in Nigeria';
+  }
+  if (s === 'shipping_paid') return 'Shipping paid, ready for delivery';
+  if (s === 'shipped') return 'Out for delivery';
+  if (s === 'delivered') return 'Delivered';
+  if (s === 'deposit paid, waiting for stock') return 'Order confirmed, on the way';
+  if (s === 'balance due') return 'Ready for next payment';
+  return order.status;
+}
+
+export function formatAdminOrderStatus(status: string): string {
+  const s = normalizeOrderStatus(status);
+  if (s === 'awaiting payment') return 'Awaiting payment';
+  if (s === 'goods_paid') return 'Goods paid';
+  if (s === 'arrived') return 'Arrived (shipping due)';
+  if (s === 'shipping_paid') return 'Shipping paid';
+  if (s === 'delivered') return 'Delivered';
+  if (s === 'fully paid') return 'Fully paid (legacy)';
+  if (s === 'shipped') return 'Shipped (legacy)';
+  if (s === 'deposit paid, waiting for stock') return 'Deposit paid (legacy)';
+  if (s === 'balance due') return 'Balance due (legacy)';
+  return status;
+}
+
+export function getPreOrderStepIndex(order: Order): number {
+  const s = normalizeOrderStatus(order.status);
+  if (s === 'delivered') return 3;
+  if (s === 'shipping_paid' || s === 'shipped' || s === 'arrived') return 2;
+  if (s === 'goods_paid' || s === 'fully paid' || s === 'deposit paid, waiting for stock') return 1;
+  return -1;
+}
+
+export function getAvailableStepIndex(order: Order): number {
+  const s = normalizeOrderStatus(order.status);
+  if (s === 'delivered') return 2;
+  if (s === 'shipped' || s === 'shipping_paid') return 1;
+  if (s === 'goods_paid' || s === 'fully paid') return 1;
+  return -1;
 }
 
 export const HERO_IMAGE = '/src/assets/images/hero_tabsah_storefront_1795466511400.jpg';
@@ -272,6 +410,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'UV Umbrella',
     categorySlug: 'jewellery-and-accessories',
     priceNaira: 2499,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-101',
     isPreOrderOpen: true,
@@ -299,6 +438,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       { label: '4L', priceNaira: 17700 },
       { label: '5.2L', priceNaira: 20499 },
     ],
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-102',
     isPreOrderOpen: true,
@@ -321,6 +461,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'USB Rechargeable Fan with Oscillating Function',
     categorySlug: 'gadgets-and-electronics',
     priceNaira: 6550,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-103',
     isPreOrderOpen: true,
@@ -349,6 +490,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       { label: 'B 4 layers 80cm', priceNaira: 6319 },
       { label: 'C 3 layers 60cm', priceNaira: 5219 },
     ],
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-104',
     isPreOrderOpen: true,
@@ -371,6 +513,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Ergonomic Chair for Long Sitting',
     categorySlug: 'office-and-school-supplies',
     priceNaira: 39900,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-105',
     isPreOrderOpen: true,
@@ -393,6 +536,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Knit Wear Retro Shirt II',
     categorySlug: 'fashion-and-clothing',
     priceNaira: 12999,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-106',
     isPreOrderOpen: true,
@@ -415,6 +559,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Sofa Chair and Couch',
     categorySlug: 'home-and-kitchen',
     priceNaira: 49999,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-107',
     isPreOrderOpen: true,
@@ -437,6 +582,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Memory Foam Queen Size (180x200cm)',
     categorySlug: 'home-and-kitchen',
     priceNaira: 48900,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-108',
     isPreOrderOpen: true,
@@ -459,6 +605,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Ceiling Chandelier Light (White Rings)',
     categorySlug: 'home-and-kitchen',
     priceNaira: 35000,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-109',
     isPreOrderOpen: true,
@@ -481,6 +628,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Ceiling Chandelier Light (Interlocking Rings)',
     categorySlug: 'home-and-kitchen',
     priceNaira: 21000,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-110',
     isPreOrderOpen: true,
@@ -503,6 +651,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Ceiling Chandelier Light (Gold Wavy)',
     categorySlug: 'home-and-kitchen',
     priceNaira: 37000,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-111',
     isPreOrderOpen: true,
@@ -525,6 +674,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Sport Headset',
     categorySlug: 'gadgets-and-electronics',
     priceNaira: 3950,
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-112',
     isPreOrderOpen: true,
@@ -551,6 +701,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       { label: 'Long', priceNaira: 3999 },
       { label: 'Short', priceNaira: 2999 },
     ],
+    listingType: 'preorder',
     expectedArrivalDate: '2026-12-06',
     batchCode: 'TAB-113',
     isPreOrderOpen: true,

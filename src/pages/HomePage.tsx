@@ -1,220 +1,146 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { ArrowRight, MessageCircle } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { ProductImage } from '../components/ProductImage';
 import { RevealSection } from '../components/RevealSection';
 
-const EDITORIAL_HERO_IMAGE = '/src/assets/images/editorial_hero_boutique_1795468832034.jpg';
-const HERO_SLIDE_BAGS_IMAGE = '/src/assets/images/bags_cabin_suitcase_1795466512382.jpg';
-const HERO_SLIDE_KITCHEN_IMAGE = '/src/assets/images/kitchen_air_fryer_1795466512213.jpg';
-const HERO_SLIDE_FASHION_IMAGE = '/src/assets/images/fashion_linen_coord_1795467274156.jpg';
-
+const EDITORIAL_HERO_PREORDER = '/src/assets/images/editorial_hero_boutique_1795468832034.jpg';
+const EDITORIAL_HERO_AVAILABLE = '/src/assets/images/editorial_story_living_1795468832033.jpg';
 const EDITORIAL_STORY_CURATION = '/src/assets/images/editorial_story_curation_1795468831428.jpg';
-const EDITORIAL_STORY_LIVING = '/src/assets/images/editorial_story_living_1795468832033.jpg';
-
-const HERO_INTERVAL_MS = 6000;
 
 export const HomePage: React.FC = () => {
   const { categories, products, productsLoading, navigate, getWhatsAppUrl } = useStore();
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [timerResetKey, setTimerResetKey] = useState(0);
 
-  const heroSlides = [
-    {
-      id: 'slide-1',
-      image: EDITORIAL_HERO_IMAGE,
-      alt: 'Curated home objects, cognac leather tote, brass lamp, and folded linen on a travertine bench',
-      kicker: 'November and December 2026 Batches',
-      headline: 'Good objects, ordered with intention.',
-      subline:
-        'Pre-order curated home, fashion, beauty, and everyday finds for Nigeria with flexible 50%, 75%, or 100% upfront payment and clear arrival dates.',
-      ctaLabel: 'Explore Pre-Orders',
-      onAction: () => navigate({ page: 'shop' }),
-    },
-    {
-      id: 'slide-2',
-      image: HERO_SLIDE_BAGS_IMAGE,
-      alt: 'Curated home and everyday essentials',
-      kicker: 'Office and Everyday Comfort',
-      headline: 'Made for Lagos weekdays and Abuja weekends.',
-      subline:
-        'Ergonomic seating, UV umbrellas, and everyday finds reserved with 50%, 75%, or 100% upfront payment.',
-      ctaLabel: 'Shop Office Supplies',
-      onAction: () => navigate({ page: 'shop', categorySlug: 'office-and-school-supplies' }),
-    },
-    {
-      id: 'slide-3',
-      image: HERO_SLIDE_KITCHEN_IMAGE,
-      alt: 'Curated home and kitchen pieces',
-      kicker: 'Home and Kitchen',
-      headline: 'Thoughtful pieces for calmer homes.',
-      subline:
-        'Insulated water flasks, shoe cabinets, lounge seating, memory foam mattresses, and ceiling chandeliers.',
-      ctaLabel: 'Shop Home and Kitchen',
-      onAction: () => navigate({ page: 'shop', categorySlug: 'home-and-kitchen' }),
-    },
-    {
-      id: 'slide-4',
-      image: HERO_SLIDE_FASHION_IMAGE,
-      alt: 'Curated knitwear and loungewear',
-      kicker: 'Fashion and Clothing',
-      headline: 'Easy pieces built for warm afternoons.',
-      subline:
-        'Retro knitwear shirts and heart-print pyjama sets arriving in our December Lagos batch.',
-      ctaLabel: 'Shop Fashion and Clothing',
-      onAction: () => navigate({ page: 'shop', categorySlug: 'fashion-and-clothing' }),
-    },
-  ];
+  const preorderProducts = products.filter((p) => p.listingType !== 'available');
+  const availableProducts = products.filter((p) => p.listingType === 'available');
 
-  useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % heroSlides.length);
-    }, HERO_INTERVAL_MS);
-
-    return () => window.clearInterval(intervalId);
-  }, [heroSlides.length, timerResetKey]);
-
-  const handleSelectSlide = (index: number) => {
-    setActiveSlide(index);
-    setTimerResetKey((prev) => prev + 1);
-  };
-
-  const featuredProducts = products.filter((p) => p.featured);
-  const firstRowFeatured = featuredProducts.slice(0, 4);
-  const secondRowFeatured = featuredProducts.slice(4, 8);
+  const homePreorderProducts = preorderProducts.slice(0, 8);
+  const homeAvailableProducts = availableProducts.slice(0, 8);
 
   const steps = [
     {
       num: '01',
-      title: 'Pay a deposit',
-      body: 'Pay 50 percent, 75 percent or the full amount upfront to reserve your chosen piece. Your naira price is fixed the moment you order.',
+      title: 'Pay for your goods in full.',
+      body: 'Choose your items and pay the full price of your goods today.',
     },
     {
       num: '02',
-      title: 'We order and ship your item',
-      body: 'We source directly from verified international suppliers and bring your batch safely into our Lagos hub.',
+      title: 'Your goods travel from China, about 3 months, and clear customs.',
+      body: 'We order directly from China, ship your batch to Nigeria, and handle customs clearance.',
     },
     {
       num: '03',
-      title: 'Pay the balance and get delivery',
-      body: 'Once your items land and pass inspection, settle any remaining balance and receive doorstep delivery anywhere in Nigeria.',
+      title: 'Pay the shipping fee when they arrive.',
+      body: 'Once your goods land in Nigeria, we let you know and you pay the shipping fee right here.',
+    },
+    {
+      num: '04',
+      title: 'Receive your goods.',
+      body: 'After your shipping fee is paid, we deliver to your address anywhere in Nigeria or arrange pickup.',
     },
   ];
 
   const trustPoints = [
     {
-      kicker: 'TRANSPARENT DATES',
-      title: 'Clear Arrival Windows',
-      body: 'Every product displays its expected Lagos arrival date upfront, before you commit a deposit.',
+      kicker: 'TWO CLEAR SECTIONS',
+      title: 'Pre-Order or Ready Stock',
+      body: 'Order goods from China at full item price, or shop Available Goods already in Nigeria.',
     },
     {
-      kicker: 'PROTECTED SPLIT',
-      title: 'Deposit First, Balance Later',
-      body: 'Choose 50%, 75%, or 100% upfront at checkout, and settle any remaining balance only when stock arrives.',
+      kicker: 'NO HIDDEN CHARGES',
+      title: 'Clear Shipping Process',
+      body: 'For pre-orders, pay only for your goods today. You pay shipping when your items land in Nigeria.',
     },
     {
       kicker: 'HUMAN UPDATES',
       title: 'Direct WhatsApp Care',
-      body: 'Receive calm, real updates on WhatsApp from supplier confirmation through customs clearance to dispatch.',
+      body: 'Get real updates on WhatsApp from order confirmation through customs clearance to delivery.',
     },
     {
       kicker: 'NATIONWIDE REACH',
       title: 'Lagos to All 36 States',
-      body: 'Doorstep riders across Lagos and tracked interstate delivery to Abuja, Port Harcourt, and nationwide.',
+      body: 'Pickup in Ikorodu, doorstep riders across Lagos, and tracked interstate delivery nationwide.',
     },
   ];
 
   return (
     <div className="bg-white w-full max-w-full overflow-x-clip">
-      {/* Full-Bleed 4-Slide Rotating Crossfade Hero */}
+      {/* Above-the-Fold Split Hero Showing Both Store Sections at First Sight */}
       <section
-        aria-roledescription="carousel"
-        aria-label="Featured pre-order collections"
-        className="relative w-full max-w-full min-h-[580px] sm:min-h-[76vh] lg:min-h-[84vh] overflow-hidden bg-[#222222]"
+        aria-label="Shop Pre-Order With Tabsah or Available Goods"
+        className="w-full max-w-full bg-[#1C0020] border-b border-[#F0D9E3]"
       >
-        {heroSlides.map((slide, idx) => {
-          const isActive = idx === activeSlide;
-          return (
-            <div
-              key={slide.id}
-              aria-hidden={!isActive}
-              className={`absolute inset-0 w-full h-full flex items-center justify-center transition-opacity duration-1000 ease-in-out ${
-                isActive ? 'opacity-100 z-10 pointer-events-auto' : 'opacity-0 z-0 pointer-events-none'
-              }`}
-            >
-              <ProductImage
-                src={slide.image}
-                alt={slide.alt}
-                className="absolute inset-0 w-full h-full object-cover object-center"
-              />
-              {/* Flat non-gradient scrim for crisp centered white typography */}
-              <div className="absolute inset-0 bg-[#1C0020]/50" aria-hidden="true" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 min-h-[540px] lg:min-h-[calc(100vh-116px)] lg:max-h-[760px]">
+          {/* Panel 1: Pre-Order With Tabsah */}
+          <div className="relative flex flex-col justify-between p-7 sm:p-10 lg:p-14 xl:p-16 overflow-hidden border-b lg:border-b-0 lg:border-r border-white/15">
+            <ProductImage
+              src={EDITORIAL_HERO_PREORDER}
+              alt="Pre-Order With Tabsah curated goods from China"
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-[#52005C]/78" aria-hidden="true" />
 
-              <div className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-10 pt-14 pb-20 sm:py-28 lg:py-32 text-center flex flex-col items-center justify-center min-w-0">
-                <p className="text-[13px] tracking-[0.18em] sm:tracking-[0.22em] uppercase font-medium text-[#FFB3D1] mb-4 sm:mb-5 max-w-full">
-                  {slide.kicker}
-                </p>
-                {idx === 0 ? (
-                  <h1 className="font-display text-[clamp(1.9rem,8vw,4.25rem)] font-normal text-white leading-[1.08] sm:leading-[1.06] text-balance w-full max-w-3xl break-words">
-                    {slide.headline}
-                  </h1>
-                ) : (
-                  <h2 className="font-display text-[clamp(1.9rem,8vw,4.25rem)] font-normal text-white leading-[1.08] sm:leading-[1.06] text-balance w-full max-w-3xl break-words">
-                    {slide.headline}
-                  </h2>
-                )}
-                <p className="mt-5 sm:mt-6 text-base sm:text-lg text-white/90 leading-relaxed w-full max-w-xl font-normal break-words">
-                  {slide.subline}
-                </p>
-                <div className="mt-8 sm:mt-10 w-full flex justify-center">
-                  <button
-                    type="button"
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={slide.onAction}
-                    className="inline-flex items-center justify-center gap-2.5 sm:gap-3 px-5 sm:px-8 py-3.5 sm:py-4 max-w-full bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] tracking-[0.14em] sm:tracking-[0.18em] uppercase font-semibold transition-colors text-center sm:whitespace-nowrap cursor-pointer"
-                  >
-                    <span>{slide.ctaLabel}</span>
-                    <ArrowRight className="w-4 h-4 stroke-[1.75] shrink-0" />
-                  </button>
-                </div>
+            <div className="relative z-10 max-w-xl my-auto py-4 sm:py-6">
+              <p className="text-[13px] tracking-[0.2em] uppercase font-semibold text-[#FFB3D1] mb-3.5">
+                Section 01 · From China to Nigeria
+              </p>
+              <h1 className="font-display text-[clamp(2rem,4.2vw,3.5rem)] font-medium text-white leading-[1.08] break-words">
+                Pre-Order With Tabsah
+              </h1>
+              <p className="mt-4 sm:mt-5 text-base sm:text-lg text-white/95 leading-relaxed">
+                Order goods from China. Pay the full price of your goods today. Your goods arrive in
+                about 3 months. When they land in Nigeria, you pay the shipping fee, then you
+                receive your goods.
+              </p>
+              <div className="mt-7 sm:mt-8">
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'shop', section: 'preorder' })}
+                  className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] tracking-[0.16em] uppercase font-semibold transition-colors cursor-pointer"
+                >
+                  <span>Shop Pre-Order</span>
+                  <ArrowRight className="w-4 h-4 stroke-[1.75] shrink-0" />
+                </button>
               </div>
             </div>
-          );
-        })}
+          </div>
 
-        {/* 4 Centered Pagination Dots Only (Current Dot Hollow Hot Pink, Others Filled White) */}
-        <div
-          role="group"
-          aria-label="Slide controls"
-          className="absolute bottom-7 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2"
-        >
-          {heroSlides.map((slide, idx) => {
-            const isCurrent = idx === activeSlide;
-            return (
-              <button
-                key={slide.id}
-                type="button"
-                onClick={() => handleSelectSlide(idx)}
-                aria-label={`Load slide ${idx + 1} of ${heroSlides.length}`}
-                aria-current={isCurrent ? 'true' : undefined}
-                className="p-2 flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E8005F]"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`block w-2.5 h-2.5 rounded-full transition-colors duration-300 ${
-                    isCurrent
-                      ? 'bg-transparent border-[2px] border-[#E8005F]'
-                      : 'bg-white/85 hover:bg-[#FFB3D1] border border-transparent'
-                  }`}
-                />
-              </button>
-            );
-          })}
+          {/* Panel 2: Available Goods */}
+          <div className="relative flex flex-col justify-between p-7 sm:p-10 lg:p-14 xl:p-16 overflow-hidden">
+            <ProductImage
+              src={EDITORIAL_HERO_AVAILABLE}
+              alt="Available Goods in stock in Nigeria"
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-[#1C0020]/72" aria-hidden="true" />
+
+            <div className="relative z-10 max-w-xl my-auto py-4 sm:py-6">
+              <p className="text-[13px] tracking-[0.2em] uppercase font-semibold text-[#FFB3D1] mb-3.5">
+                Section 02 · In Stock in Nigeria
+              </p>
+              <h2 className="font-display text-[clamp(2rem,4.2vw,3.5rem)] font-medium text-white leading-[1.08] break-words">
+                Available Goods
+              </h2>
+              <p className="mt-4 sm:mt-5 text-base sm:text-lg text-white/95 leading-relaxed">
+                Goods already in Nigeria, ready now. Pay in full and get fast delivery or pick up.
+              </p>
+              <div className="mt-7 sm:mt-8">
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'shop', section: 'available' })}
+                  className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] tracking-[0.16em] uppercase font-semibold transition-colors cursor-pointer"
+                >
+                  <span>Shop Available Goods</span>
+                  <ArrowRight className="w-4 h-4 stroke-[1.75] shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* 3-Step Editorial How Pre-Order Works Strip */}
+      {/* 4-Step How Pre-Order Works Strip */}
       <RevealSection>
         <section id="how-it-works" className="border-b border-[#F0D9E3] bg-white">
           <div className="max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16">
@@ -224,7 +150,7 @@ export const HomePage: React.FC = () => {
                   How Pre-Order Works
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-medium text-[#222222]">
-                  Three calm steps from order to doorstep.
+                  Four clear steps from China to your door.
                 </h2>
               </div>
               <button
@@ -236,22 +162,13 @@ export const HomePage: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#EFE5EA] pt-2">
-              {steps.map((step, index) => (
-                <div
-                  key={step.num}
-                  className={`py-7 md:py-8 ${
-                    index === 0
-                      ? 'md:pr-10'
-                      : index === 1
-                      ? 'md:px-10'
-                      : 'md:pl-10'
-                  }`}
-                >
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:gap-8 pt-4">
+              {steps.map((step) => (
+                <div key={step.num} className="py-6 md:py-5 lg:border-r lg:last:border-r-0 lg:pr-6 border-[#EFE5EA]">
                   <span className="font-display text-3xl font-normal text-[#E8005F] tabular-nums block mb-3">
                     {step.num}
                   </span>
-                  <h3 className="font-display text-2xl font-medium text-[#222222] mb-2.5">
+                  <h3 className="font-display text-2xl font-medium text-[#222222] mb-2.5 leading-snug">
                     {step.title}
                   </h3>
                   <p className="text-base text-[#555555] leading-relaxed">{step.body}</p>
@@ -262,86 +179,144 @@ export const HomePage: React.FC = () => {
         </section>
       </RevealSection>
 
-      {/* Featured Pre-Orders: First Editorial Row */}
+      {/* Product Section 1: Pre-Order With Tabsah */}
       <RevealSection>
         <section className="max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-20 sm:py-24">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
             <div>
               <p className="text-[13px] tracking-[0.2em] uppercase font-medium text-[#52005C] mb-2">
-                Curated Selection
+                Ordered From China · About 3 Months
               </p>
               <h2 className="font-display text-3xl sm:text-[42px] font-medium text-[#222222] leading-tight">
-                Featured Pre-Orders
+                Pre-Order With Tabsah
               </h2>
             </div>
             <button
               type="button"
-              onClick={() => navigate({ page: 'shop' })}
+              onClick={() => navigate({ page: 'shop', section: 'preorder' })}
               className="inline-flex items-center gap-2 text-[13px] tracking-[0.14em] uppercase font-semibold text-[#E8005F] hover:text-[#52005C] underline underline-offset-4 whitespace-nowrap self-start sm:self-auto cursor-pointer"
             >
-              <span>View Full Catalogue</span>
+              <span>Shop Pre-Order ({preorderProducts.length})</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
           {productsLoading ? (
             <div className="border-t border-b border-[#F0D9E3] py-14 text-center text-base text-[#555555]">
-              Loading featured pre-orders...
+              Loading pre-order goods...
             </div>
-          ) : firstRowFeatured.length > 0 ? (
+          ) : homePreorderProducts.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-14">
-              {firstRowFeatured.map((product) => (
+              {homePreorderProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
           ) : (
             <div className="border-t border-b border-[#F0D9E3] py-14 text-center">
               <h3 className="font-display text-2xl font-medium text-[#222222]">
-                New pre-order batch arriving soon
+                New pre-order items are being added
               </h3>
               <p className="mt-2 text-base text-[#555555] max-w-lg mx-auto">
-                Our curated items are being published to the catalogue. Check back shortly or
-                message our WhatsApp concierge for upcoming batch details.
+                Check back shortly or join us on WhatsApp to ask about upcoming items from China.
               </p>
             </div>
           )}
         </section>
       </RevealSection>
 
-      {/* Story-Led Section 1: The Curation and Inspection Story (Full-Bleed Background Photo) */}
+      {/* Product Section 2: Available Goods */}
       <RevealSection>
-        <section className="relative w-full max-w-full min-h-[500px] sm:min-h-[540px] lg:min-h-[640px] flex items-center overflow-hidden bg-[#222222]">
+        <section className="bg-[#FFF1F6] border-t border-b border-[#F0D9E3]">
+          <div className="max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-20 sm:py-24">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
+              <div>
+                <p className="text-[13px] tracking-[0.2em] uppercase font-medium text-[#52005C] mb-2">
+                  Ready in Nigeria · Pickup or Fast Delivery
+                </p>
+                <h2 className="font-display text-3xl sm:text-[42px] font-medium text-[#222222] leading-tight">
+                  Available Goods
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate({ page: 'shop', section: 'available' })}
+                className="inline-flex items-center gap-2 text-[13px] tracking-[0.14em] uppercase font-semibold text-[#E8005F] hover:text-[#52005C] underline underline-offset-4 whitespace-nowrap self-start sm:self-auto cursor-pointer"
+              >
+                <span>Shop Available Goods ({availableProducts.length})</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {productsLoading ? (
+              <div className="bg-white border border-[#F0D9E3] py-14 text-center text-base text-[#555555]">
+                Loading available goods...
+              </div>
+            ) : homeAvailableProducts.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-14">
+                {homeAvailableProducts.map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            ) : (
+              <div className="bg-white border border-[#F0D9E3] px-6 py-12 sm:py-16 text-center max-w-2xl mx-auto">
+                <p className="text-[13px] tracking-[0.18em] uppercase font-semibold text-[#52005C] mb-2">
+                  In Stock in Nigeria
+                </p>
+                <h3 className="font-display text-3xl font-medium text-[#222222]">
+                  Available Goods
+                </h3>
+                <p className="mt-3 text-base sm:text-lg text-[#555555] leading-relaxed">
+                  New stock is coming soon. Join us on WhatsApp to be the first to know.
+                </p>
+                <div className="mt-7">
+                  <a
+                    href={getWhatsAppUrl(
+                      'Hello Pre Order With Tabsah, please let me know when new Available Goods arrive in Nigeria.'
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] tracking-[0.16em] uppercase font-semibold transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4 text-white stroke-[1.75] shrink-0" />
+                    <span>Join Us on WhatsApp</span>
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </RevealSection>
+
+      {/* Story-Led Section: Quality Checks in Lagos */}
+      <RevealSection>
+        <section className="relative w-full max-w-full min-h-[480px] sm:min-h-[520px] flex items-center overflow-hidden bg-[#222222]">
           <ProductImage
             src={EDITORIAL_STORY_CURATION}
-            alt="Inspected linen, wristwatch, glass fragrance, and twine-tied parcel on a sunlit travertine table"
+            alt="Checked goods packed carefully at our Lagos hub"
             className="absolute inset-0 w-full h-full object-cover object-center"
           />
-          {/* Flat non-gradient scrim for crisp white editorial type */}
-          <div className="absolute inset-0 bg-[#1C0020]/55" aria-hidden="true" />
+          <div className="absolute inset-0 bg-[#1C0020]/60" aria-hidden="true" />
 
-          <div className="relative z-10 w-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 py-20 sm:py-32 min-w-0">
-            <div className="max-w-2xl space-y-6 min-w-0">
+          <div className="relative z-10 w-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 py-20 sm:py-28 min-w-0">
+            <div className="max-w-2xl space-y-5 min-w-0">
               <p className="text-[13px] tracking-[0.22em] uppercase font-medium text-[#FFB3D1]">
-                Our Standard
+                Our Promise
               </p>
-              <h2 className="font-display text-[clamp(1.85rem,7.5vw,3.5rem)] font-normal text-white leading-[1.08] text-balance break-words">
-                Inspected in Lagos before your balance is due.
+              <h2 className="font-display text-[clamp(1.85rem,6.5vw,3.4rem)] font-normal text-white leading-[1.08] break-words">
+                Checked by hand when your goods land in Lagos.
               </h2>
               <p className="text-base text-white/90 leading-relaxed max-w-xl">
-                Every Tabsah batch begins with careful supplier selection, voltage checks for
-                Nigerian homes, and direct air cargo tracking. Nothing is drop-shipped blindly.
+                Every pre-order from China is checked at our Ikorodu hub when it arrives and clears
+                customs. We update you clearly, share your shipping fee, and pack your items with
+                care before delivery.
               </p>
-              <p className="text-base text-white/90 leading-relaxed max-w-xl">
-                When your batch lands at our Lagos hub in Ikorodu, our team opens, inspects, and
-                packs every order by hand before sending your balance invoice on WhatsApp.
-              </p>
-              <div className="pt-3">
+              <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => navigate({ page: 'shop', categorySlug: 'home-and-kitchen' })}
+                  onClick={() => navigate({ page: 'shop', section: 'preorder' })}
                   className="inline-flex items-center gap-2.5 text-[13px] tracking-[0.18em] uppercase font-semibold text-white hover:text-[#FFB3D1] underline underline-offset-8 transition-colors cursor-pointer"
                 >
-                  <span>Explore Home and Kitchen</span>
+                  <span>Browse Pre-Order Goods</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -350,9 +325,9 @@ export const HomePage: React.FC = () => {
         </section>
       </RevealSection>
 
-      {/* All 11 Categories Editorial Gallery */}
+      {/* All 11 Categories Gallery */}
       <RevealSection>
-        <section className="bg-[#FFF1F6]">
+        <section className="bg-white">
           <div className="max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-20 sm:py-24">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
               <div>
@@ -364,8 +339,8 @@ export const HomePage: React.FC = () => {
                 </h2>
               </div>
               <p className="text-base text-[#4A4A4A] max-w-md leading-relaxed">
-                From kitchen essentials and tailored linen to travel luggage and automotive care,
-                grouped cleanly for easy pre-ordering.
+                Browse home and kitchen finds, fashion, gadgets, office essentials, and more across
+                the store.
               </p>
             </div>
 
@@ -379,7 +354,7 @@ export const HomePage: React.FC = () => {
                     onClick={() => navigate({ page: 'shop', categorySlug: cat.slug })}
                     className="group flex flex-col text-left cursor-pointer min-w-0"
                   >
-                    <div className="aspect-[4/3] w-full bg-white overflow-hidden">
+                    <div className="aspect-[4/3] w-full bg-[#F8F5F7] overflow-hidden">
                       <ProductImage
                         src={cat.image}
                         alt={cat.name}
@@ -398,18 +373,17 @@ export const HomePage: React.FC = () => {
                 );
               })}
 
-              {/* Calm 12th editorial index tile in Deep Purple */}
               <button
                 type="button"
-                onClick={() => navigate({ page: 'shop' })}
+                onClick={() => navigate({ page: 'shop', section: 'preorder' })}
                 className="group flex flex-col justify-between bg-[#52005C] hover:bg-[#E8005F] text-white p-4 sm:p-8 text-left transition-colors cursor-pointer min-w-0"
               >
                 <div className="min-w-0">
                   <p className="text-[13px] tracking-[0.16em] sm:tracking-[0.2em] uppercase text-[#FFB3D1] mb-2 sm:mb-3">
-                    Full Index
+                    Full Store
                   </p>
                   <h3 className="font-display text-xl sm:text-3xl font-normal text-white leading-snug break-words">
-                    View all {products.length} open pre-orders
+                    View all {products.length} store items
                   </h3>
                 </div>
                 <div className="mt-6 sm:mt-8 inline-flex items-center gap-2 text-[13px] tracking-[0.14em] uppercase font-semibold text-white">
@@ -422,94 +396,16 @@ export const HomePage: React.FC = () => {
         </section>
       </RevealSection>
 
-      {/* Featured Pre-Orders: Second Editorial Row */}
-      {secondRowFeatured.length > 0 && (
-        <RevealSection>
-          <section className="max-w-[1380px] mx-auto px-5 sm:px-8 lg:px-12 py-20 sm:py-24">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
-              <div>
-                <p className="text-[13px] tracking-[0.2em] uppercase font-medium text-[#52005C] mb-2">
-                  Arriving This Season
-                </p>
-                <h2 className="font-display text-3xl sm:text-[42px] font-medium text-[#222222] leading-tight">
-                  December Batch Highlights
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate({ page: 'shop' })}
-                className="inline-flex items-center gap-2 text-[13px] tracking-[0.14em] uppercase font-semibold text-[#E8005F] hover:text-[#52005C] underline underline-offset-4 whitespace-nowrap self-start sm:self-auto cursor-pointer"
-              >
-                <span>See All Arrivals</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-14">
-              {secondRowFeatured.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-          </section>
-        </RevealSection>
-      )}
-
-      {/* Story-Led Section 2: Travel and Everyday Wardrobe (Full-Bleed Background Photo) */}
-      <RevealSection>
-        <section className="relative w-full max-w-full min-h-[500px] sm:min-h-[540px] lg:min-h-[640px] flex items-center overflow-hidden bg-[#222222]">
-          <ProductImage
-            src={EDITORIAL_STORY_LIVING}
-            alt="Hardshell carry-on suitcase, cognac leather tote bag, and sand suede loafers in sunlit studio"
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-          {/* Flat non-gradient scrim for crisp white editorial type */}
-          <div className="absolute inset-0 bg-[#1C0020]/55" aria-hidden="true" />
-
-          <div className="relative z-10 w-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 py-20 sm:py-32 min-w-0">
-            <div className="max-w-2xl space-y-6 min-w-0">
-              <p className="text-[13px] tracking-[0.22em] uppercase font-medium text-[#FFB3D1]">
-                The Travel and Wardrobe Edit
-              </p>
-              <h2 className="font-display text-[clamp(1.85rem,7.5vw,3.5rem)] font-normal text-white leading-[1.08] text-balance break-words">
-                Made for Lagos weekdays and Abuja weekends.
-              </h2>
-              <p className="text-base text-white/90 leading-relaxed max-w-xl">
-                From comfortable seating, ceiling lighting, and large water flasks to everyday
-                knitwear, lounge sets, and portable fans, every piece is chosen for practical
-                everyday living across Nigeria.
-              </p>
-              <div className="pt-3 flex flex-wrap items-center gap-8">
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', categorySlug: 'home-and-kitchen' })}
-                  className="inline-flex items-center gap-2.5 text-[13px] tracking-[0.18em] uppercase font-semibold text-white hover:text-[#FFB3D1] underline underline-offset-8 transition-colors cursor-pointer"
-                >
-                  <span>Home and Kitchen</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate({ page: 'shop', categorySlug: 'fashion-and-clothing' })}
-                  className="inline-flex items-center gap-2.5 text-[13px] tracking-[0.18em] uppercase font-semibold text-white/90 hover:text-[#FFB3D1] underline underline-offset-8 transition-colors cursor-pointer"
-                >
-                  <span>Fashion and Clothing</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      </RevealSection>
-
-      {/* Press-Style Editorial Quote Strip */}
+      {/* Shopper Notes */}
       <RevealSection>
         <section className="border-t border-b border-[#F0D9E3] bg-white">
           <div className="max-w-4xl mx-auto px-5 sm:px-8 py-16 sm:py-24 text-center">
             <p className="text-[13px] tracking-[0.22em] uppercase font-medium text-[#52005C] mb-6">
               Shopper Notes
             </p>
-            <blockquote className="font-display italic text-2xl sm:text-4xl font-normal text-[#222222] leading-[1.3] text-balance">
-              &ldquo;Clear arrival dates, honest naira prices, and real WhatsApp updates from
-              checkout to Lekki dispatch. Pre-ordering finally feels calm.&rdquo;
+            <blockquote className="font-display italic text-2xl sm:text-4xl font-normal text-[#222222] leading-[1.3]">
+              &ldquo;Honest naira prices, clear steps, and real WhatsApp updates from order day to
+              Lekki delivery. Pre-ordering finally feels calm.&rdquo;
             </blockquote>
             <p className="mt-6 text-[13px] tracking-[0.16em] uppercase text-[#666666]">
               Chidinma E., Lekki Phase 1, Lagos
@@ -518,8 +414,8 @@ export const HomePage: React.FC = () => {
             <div className="mt-12 pt-10 border-t border-[#EFE5EA] grid grid-cols-1 md:grid-cols-3 gap-8 text-left">
               <div>
                 <p className="text-base text-[#4A4A4A] leading-relaxed">
-                  &ldquo;My 72 Hours Water Flask and rechargeable fan arrived on schedule and were
-                  neatly packed after inspection in Lagos.&rdquo;
+                  &ldquo;My 72 Hours Water Flask and rechargeable fan arrived in good shape and were
+                  neatly packed in Lagos.&rdquo;
                 </p>
                 <p className="mt-3 text-[13px] tracking-[0.13em] uppercase text-[#666666]">
                   Tunde Adeyemi, Ikeja
@@ -527,8 +423,8 @@ export const HomePage: React.FC = () => {
               </div>
               <div>
                 <p className="text-base text-[#4A4A4A] leading-relaxed">
-                  &ldquo;Paying half upfront made budgeting easy. Dispatch to Wuse 2 took two days
-                  after I settled my balance.&rdquo;
+                  &ldquo;Paying for the goods first and sorting shipping when the batch landed made
+                  everything clear. Delivery to Wuse 2 was smooth.&rdquo;
                 </p>
                 <p className="mt-3 text-[13px] tracking-[0.13em] uppercase text-[#666666]">
                   Zainab Bello, Abuja
@@ -537,7 +433,7 @@ export const HomePage: React.FC = () => {
               <div>
                 <p className="text-base text-[#4A4A4A] leading-relaxed">
                   &ldquo;The ergonomic chair feels sturdy and comfortable for long workdays. Easily
-                  the most transparent pre-order store I have used.&rdquo;
+                  the clearest pre-order store I have used.&rdquo;
                 </p>
                 <p className="mt-3 text-[13px] tracking-[0.13em] uppercase text-[#666666]">
                   Ngozi Nwosu, Port Harcourt
@@ -568,10 +464,10 @@ export const HomePage: React.FC = () => {
 
             <div className="mt-12 pt-8 border-t border-[#EBCAD8] flex flex-col sm:flex-row sm:items-center justify-between gap-5">
               <p className="font-display text-2xl text-[#222222] min-w-0 break-words">
-                Questions about sizing, voltage, or upcoming batches?
+                Questions about sizing, shipping, or available stock?
               </p>
               <a
-                href={getWhatsAppUrl('Hello Tabsah, I would like help choosing a pre-order item.')}
+                href={getWhatsAppUrl('Hello Tabsah, I have a question about ordering from your store.')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 max-w-full bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] tracking-[0.16em] uppercase font-semibold transition-colors text-center sm:whitespace-nowrap shrink-0"

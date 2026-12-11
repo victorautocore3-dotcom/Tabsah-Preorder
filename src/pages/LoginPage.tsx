@@ -161,7 +161,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 Sign in to your account
               </h1>
               <p className="mt-2 text-base text-[#555555] leading-relaxed">
-                Track your pre-orders, check expected arrival dates, and pay balances due.
+                Track your orders, check delivery updates, and pay shipping fees when your
+                pre-orders arrive.
               </p>
             </div>
 

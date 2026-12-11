@@ -9,6 +9,7 @@ import {
   Lock,
   LogOut,
   Package,
+  PackageCheck,
   Plus,
   RefreshCw,
   Search,
@@ -20,9 +21,18 @@ import {
 } from 'lucide-react';
 import { CatalogueImportResult, useStore } from '../context/StoreContext';
 import {
+  ADMIN_ORDER_STATUS_OPTIONS,
+  formatAdminOrderStatus,
   formatArrivalDate,
   formatNaira,
-  ORDER_STATUS_STEPS,
+  getGoodsPaidAmount,
+  getShippingPaidAmount,
+  isLegacyPartialOrder,
+  isOrderDelivered,
+  isOrderGoodsPaid,
+  isOrderShippingPaid,
+  ListingType,
+  normalizeOrderStatus,
   Order,
   OrderStatus,
 } from '../data/storeData';
@@ -175,6 +185,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setProductActive,
     toggleProductPreOrder,
     updateOrderStatus,
+    markOrderArrived,
     updateSettings,
     importBuiltInCatalogue,
     refreshCatalogue,
@@ -187,7 +198,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [productSearch, setProductSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [orderSearch, setOrderSearch] = useState('');
-  const [inspectingOrder, setInspectingOrder] = useState<Order | null>(null);
+  const [inspectingOrderId, setInspectingOrderId] = useState<string | null>(null);
+
+  // "Goods have arrived" shipping fee modal state
+  const [arrivedModalOrder, setArrivedModalOrder] = useState<Order | null>(null);
+  const [arrivedShippingFeeInput, setArrivedShippingFeeInput] = useState('');
+  const [arrivedShippingError, setArrivedShippingError] = useState('');
+  const [savingArrivedShipping, setSavingArrivedShipping] = useState(false);
 
   // One-Time Catalogue Import State
   const [importingCatalogue, setImportingCatalogue] = useState(false);
@@ -197,12 +214,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   // Add / Edit Product Modal State
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [prodListingType, setProdListingType] = useState<ListingType>('preorder');
   const [prodName, setProdName] = useState('');
   const [prodCategory, setProdCategory] = useState(
     categories[0]?.slug ?? 'gadgets-and-electronics'
   );
   const [prodPrice, setProdPrice] = useState('15000');
-  const [prodArrival, setProdArrival] = useState('2026-12-06');
+  const [prodArrival, setProdArrival] = useState('');
   const [prodBatch, setProdBatch] = useState('TAB-114');
   const [prodSummary, setProdSummary] = useState('');
   const [prodDesc, setProdDesc] = useState('');
@@ -216,9 +234,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Settings Form State
-  const [defaultUpfrontPct, setDefaultUpfrontPct] = useState<number>(
-    settings.defaultUpfrontPercentage
-  );
   const [whatsAppNumber, setWhatsAppNumber] = useState(settings.storeWhatsAppNumber);
   const [feeRows, setFeeRows] = useState<DeliveryZoneFee[]>(settings.deliveryFees);
 
@@ -227,10 +242,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   }, [initialTab]);
 
   React.useEffect(() => {
-    setDefaultUpfrontPct(settings.defaultUpfrontPercentage);
     setWhatsAppNumber(settings.storeWhatsAppNumber);
     setFeeRows(settings.deliveryFees);
   }, [settings]);
+
+  const inspectingOrder = useMemo(
+    () => (inspectingOrderId ? orders.find((o) => o.id === inspectingOrderId) ?? null : null),
+    [orders, inspectingOrderId]
+  );
 
   // KPI Metrics
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -238,31 +257,53 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     () => orders.filter((o) => o.createdAt === todayIso),
     [orders, todayIso]
   );
-  const totalDepositsReceived = useMemo(
+  const totalGoodsPaymentsReceived = useMemo(
     () =>
       payments
         .filter(
           (p) =>
-            p.status === 'Verified' && (p.type === 'Deposit' || p.type === 'Full Payment')
+            p.status === 'Verified' &&
+            (p.type === 'Goods' || p.type === 'Full Payment' || p.type === 'Deposit')
         )
         .reduce((sum, p) => sum + p.amountNaira, 0),
     [payments]
   );
-  const totalBalancesReceived = useMemo(
+  const totalShippingPaymentsReceived = useMemo(
     () =>
       payments
-        .filter((p) => p.status === 'Verified' && p.type === 'Balance')
+        .filter(
+          (p) => p.status === 'Verified' && (p.type === 'Shipping' || p.type === 'Balance')
+        )
         .reduce((sum, p) => sum + p.amountNaira, 0),
     [payments]
   );
-  const balancesOutstanding = useMemo(
-    () => orders.reduce((sum, o) => sum + o.balanceRemainingNaira, 0),
+  const preOrdersInTransitCount = useMemo(
+    () =>
+      orders.filter((o) => {
+        if (o.orderType !== 'preorder') return false;
+        const s = normalizeOrderStatus(o.status);
+        return (
+          isOrderGoodsPaid(o) &&
+          s !== 'arrived' &&
+          !isOrderShippingPaid(o) &&
+          !isOrderDelivered(o)
+        );
+      }).length,
     [orders]
   );
-  const waitingForStockCount = useMemo(
-    () => orders.filter((o) => o.status === 'Deposit paid, waiting for stock').length,
-    [orders]
-  );
+
+  const orderFilterStatusOptions = useMemo(() => {
+    const standardValues = new Set(ADMIN_ORDER_STATUS_OPTIONS.map((o) => o.value));
+    const extras: { value: OrderStatus; label: string }[] = [];
+    const seenExtras = new Set<string>();
+    orders.forEach((order) => {
+      if (!standardValues.has(order.status) && !seenExtras.has(order.status)) {
+        seenExtras.add(order.status);
+        extras.push({ value: order.status, label: formatAdminOrderStatus(order.status) });
+      }
+    });
+    return [...ADMIN_ORDER_STATUS_OPTIONS, ...extras];
+  }, [orders]);
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -271,7 +312,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.categorySlug.toLowerCase().includes(q) ||
-        p.batchCode.toLowerCase().includes(q)
+        p.batchCode.toLowerCase().includes(q) ||
+        p.listingType.toLowerCase().includes(q)
     );
   }, [adminProducts, productSearch]);
 
@@ -300,12 +342,42 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     });
   }, [orders, orderStatusFilter, orderSearch]);
 
+  const openArrivedModal = (order: Order) => {
+    setArrivedModalOrder(order);
+    setArrivedShippingFeeInput(order.shippingFeeNaira > 0 ? String(order.shippingFeeNaira) : '');
+    setArrivedShippingError('');
+  };
+
+  const handleMarkArrivedSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!arrivedModalOrder) return;
+    const fee = Math.round(Number(arrivedShippingFeeInput));
+    if (!Number.isFinite(fee) || fee <= 0) {
+      setArrivedShippingError('Please enter a valid shipping fee in Naira.');
+      return;
+    }
+
+    setArrivedShippingError('');
+    setSavingArrivedShipping(true);
+    const res = await markOrderArrived(arrivedModalOrder.id, fee);
+    setSavingArrivedShipping(false);
+
+    if (!res.ok) {
+      setArrivedShippingError(res.error ?? 'Could not save the shipping fee. Please try again.');
+      return;
+    }
+
+    setArrivedModalOrder(null);
+    setArrivedShippingFeeInput('');
+  };
+
   const openAddProductModal = () => {
     setEditingProductId(null);
+    setProdListingType('preorder');
     setProdName('');
     setProdCategory(categories[0]?.slug ?? 'gadgets-and-electronics');
     setProdPrice('15000');
-    setProdArrival('2026-12-06');
+    setProdArrival('');
     setProdBatch('TAB-114');
     setProdSummary('');
     setProdDesc('');
@@ -319,10 +391,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   const openEditProductModal = (product: DbProductWithActive) => {
     setEditingProductId(product.id);
+    setProdListingType(product.listingType ?? 'preorder');
     setProdName(product.name);
     setProdCategory(product.categorySlug);
     setProdPrice(String(product.priceNaira));
-    setProdArrival(product.expectedArrivalDate);
+    setProdArrival(product.expectedArrivalDate || '');
     setProdBatch(product.batchCode);
     setProdSummary(product.shortSummary);
     setProdDesc(product.description);
@@ -392,13 +465,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setProdImageError('');
     setSavingProduct(true);
     const numericPrice = Math.max(1000, Number(prodPrice) || 1000);
+    const arrivalToSave = prodListingType === 'available' ? prodArrival.trim() : '';
 
     const res = editingProductId
       ? await updateProduct(editingProductId, {
           name: prodName.trim(),
           categorySlug: prodCategory,
+          listingType: prodListingType,
           priceNaira: numericPrice,
-          expectedArrivalDate: prodArrival,
+          expectedArrivalDate: arrivalToSave,
           batchCode: prodBatch.trim() || 'TAB-114',
           shortSummary: prodSummary.trim(),
           description: prodDesc.trim(),
@@ -410,20 +485,34 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       : await addProduct({
           name: prodName.trim(),
           categorySlug: prodCategory,
+          listingType: prodListingType,
           priceNaira: numericPrice,
-          expectedArrivalDate: prodArrival,
+          expectedArrivalDate: arrivalToSave,
           batchCode: prodBatch.trim() || 'TAB-114',
-          shortSummary: prodSummary.trim() || 'Curated pre-order batch item.',
+          shortSummary:
+            prodSummary.trim() ||
+            (prodListingType === 'preorder'
+              ? 'Ordered from China. Arrives in about 3 months.'
+              : 'In stock in Nigeria for pickup or fast delivery.'),
           description:
             prodDesc.trim() ||
-            'Sourced directly for Pre Order With Tabsah customers with quality inspection in Lagos.',
+            'Quality item sourced for Pre Order With Tabsah customers and checked in Lagos.',
           image: cleanedImages[0],
           gallery: cleanedImages,
           isPreOrderOpen: prodOpen,
           featured: prodFeatured,
           specifications: [
-            { label: 'Batch Code', value: prodBatch.trim() || 'TAB-114' },
-            { label: 'Expected Arrival', value: formatArrivalDate(prodArrival) },
+            {
+              label: 'Section',
+              value: prodListingType === 'preorder' ? 'Pre-Order With Tabsah' : 'Available Goods',
+            },
+            {
+              label: 'Delivery Timing',
+              value:
+                prodListingType === 'preorder'
+                  ? 'Arrives in about 3 months'
+                  : 'In stock in Nigeria',
+            },
           ],
         });
 
@@ -445,12 +534,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     e.preventDefault();
     setSavingSettings(true);
     await updateSettings({
-      defaultUpfrontPercentage: defaultUpfrontPct,
       storeWhatsAppNumber: whatsAppNumber,
       deliveryFees: feeRows,
     });
     setSavingSettings(false);
   };
+
+  const formatPaymentTypeLabel = (type: string) => {
+    if (type === 'Goods') return 'Goods Payment';
+    if (type === 'Shipping') return 'Shipping Payment';
+    if (type === 'Full Payment') return 'Full Payment';
+    if (type === 'Deposit') return 'Deposit (legacy)';
+    if (type === 'Balance') return 'Balance (legacy)';
+    return type;
+  };
+
+  const canMarkOrderArrived = (order: Order) =>
+    order.orderType === 'preorder' &&
+    isOrderGoodsPaid(order) &&
+    !isOrderShippingPaid(order) &&
+    !isOrderDelivered(order);
 
   const navItems: { id: AdminTab; label: string; icon: React.ElementType }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -546,8 +649,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     Store Overview
                   </h2>
                   <p className="mt-1.5 text-base text-[#555555]">
-                    Live pre-order snapshot across today&apos;s bookings, deposits, and incoming
-                    batches.
+                    Live snapshot across Pre-Order With Tabsah and Available Goods orders,
+                    payments, and deliveries.
                   </p>
                 </div>
                 <button
@@ -560,7 +663,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   className="inline-flex items-center gap-2 px-5 py-3 bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] font-medium tracking-[0.14em] uppercase whitespace-nowrap self-start sm:self-auto transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add Pre-Order Product</span>
+                  <span>Add Product</span>
                 </button>
               </div>
 
@@ -649,32 +752,32 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
                 <div className="bg-white border-r border-b border-[#F0D9E3] p-6">
                   <p className="text-[13px] font-medium tracking-[0.13em] uppercase text-[#666666]">
-                    Upfront Payments Received
+                    Goods Payments Received
                   </p>
                   <p className="mt-3 font-display text-3xl font-medium text-[#E8005F] tabular-nums">
-                    {formatNaira(totalDepositsReceived)}
+                    {formatNaira(totalGoodsPaymentsReceived)}
                   </p>
-                  <p className="mt-2 text-sm text-[#666666]">Recorded deposits and full payments</p>
+                  <p className="mt-2 text-sm text-[#666666]">Verified payments for goods</p>
                 </div>
 
                 <div className="bg-white border-r border-b border-[#F0D9E3] p-6">
                   <p className="text-[13px] font-medium tracking-[0.13em] uppercase text-[#666666]">
-                    Balances Outstanding
+                    Shipping Payments Received
                   </p>
                   <p className="mt-3 font-display text-3xl font-medium text-[#52005C] tabular-nums">
-                    {formatNaira(balancesOutstanding)}
+                    {formatNaira(totalShippingPaymentsReceived)}
                   </p>
-                  <p className="mt-2 text-sm text-[#666666]">Due before batch dispatch</p>
+                  <p className="mt-2 text-sm text-[#666666]">Verified shipping fee payments</p>
                 </div>
 
                 <div className="bg-white border-r border-b border-[#F0D9E3] p-6">
                   <p className="text-[13px] font-medium tracking-[0.13em] uppercase text-[#666666]">
-                    Waiting for Stock
+                    Pre-Orders in Transit
                   </p>
                   <p className="mt-3 font-display text-4xl font-medium text-[#222222] tabular-nums">
-                    {waitingForStockCount}
+                    {preOrdersInTransitCount}
                   </p>
-                  <p className="mt-2 text-sm text-[#666666]">Active inbound batches</p>
+                  <p className="mt-2 text-sm text-[#666666]">Paid goods on the way from China</p>
                 </div>
               </div>
 
@@ -682,7 +785,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div className="bg-white border border-[#F0D9E3] overflow-hidden">
                 <div className="px-6 py-4 border-b border-[#EFE5EA] flex items-center justify-between gap-4">
                   <h3 className="font-display text-xl font-medium text-[#222222]">
-                    Recent Pre-Orders
+                    Recent Orders
                   </h3>
                   <button
                     type="button"
@@ -701,10 +804,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <thead className="bg-[#FAF7F9] text-[13px] font-medium tracking-[0.11em] uppercase text-[#666666] border-b border-[#F0D9E3]">
                       <tr>
                         <th className="px-6 py-3.5">Order</th>
+                        <th className="px-6 py-3.5">Section</th>
                         <th className="px-6 py-3.5">Customer</th>
-                        <th className="px-6 py-3.5">Arrival</th>
-                        <th className="px-6 py-3.5 text-right">Paid Upfront</th>
-                        <th className="px-6 py-3.5 text-right">Balance</th>
+                        <th className="px-6 py-3.5 text-right">Goods Paid</th>
+                        <th className="px-6 py-3.5 text-right">Shipping</th>
                         <th className="px-6 py-3.5">Status</th>
                       </tr>
                     </thead>
@@ -712,42 +815,70 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       {orders.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="px-6 py-10 text-center text-base text-[#555555]">
-                            No customer pre-orders have been recorded yet.
+                            No customer orders have been recorded yet.
                           </td>
                         </tr>
                       ) : (
-                        orders.slice(0, 6).map((order) => (
-                          <tr key={order.id} className="hover:bg-[#FFF1F6]/50">
-                            <td className="px-6 py-4 font-medium text-[#222222] tabular-nums whitespace-nowrap">
-                              {order.orderNumber}
-                            </td>
-                            <td className="px-6 py-4 text-[#4A4A4A] whitespace-nowrap">
-                              {order.customerName}
-                            </td>
-                            <td className="px-6 py-4 text-[#666666] whitespace-nowrap">
-                              {formatArrivalDate(order.expectedArrivalDate)}
-                            </td>
-                            <td className="px-6 py-4 text-right whitespace-nowrap">
-                              <p className="text-base font-medium text-[#E8005F] tabular-nums">
-                                {formatNaira(order.depositPaidNaira)}
-                              </p>
-                              <p className="text-sm text-[#666666]">
-                                {order.depositPercentageApplied}% upfront
-                              </p>
-                            </td>
-                            <td className="px-6 py-4 text-right whitespace-nowrap">
-                              <p className="text-base font-medium text-[#52005C] tabular-nums">
-                                {formatNaira(order.balanceRemainingNaira)}
-                              </p>
-                              {order.balanceRemainingNaira === 0 && (
-                                <p className="text-sm text-[#52005C]">Paid in full</p>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 text-sm text-[#222222] whitespace-nowrap">
-                              {order.status}
-                            </td>
-                          </tr>
-                        ))
+                        orders.slice(0, 6).map((order) => {
+                          const goodsPaid = getGoodsPaidAmount(order);
+                          const shippingPaid = getShippingPaidAmount(order);
+                          return (
+                            <tr key={order.id} className="hover:bg-[#FFF1F6]/50">
+                              <td className="px-6 py-4 font-medium text-[#222222] tabular-nums whitespace-nowrap">
+                                {order.orderNumber}
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 text-[12px] font-semibold uppercase tracking-[0.08em] ${
+                                    order.orderType === 'available'
+                                      ? 'bg-[#52005C] text-white'
+                                      : 'bg-[#FFF1F6] text-[#E8005F] border border-[#F0D9E3]'
+                                  }`}
+                                >
+                                  {order.orderType === 'available' ? 'Available' : 'Pre-Order'}
+                                </span>
+                              </td>
+                              <td className="px-6 py-4 text-[#4A4A4A] whitespace-nowrap">
+                                {order.customerName}
+                              </td>
+                              <td className="px-6 py-4 text-right whitespace-nowrap">
+                                <p className="text-base font-medium text-[#E8005F] tabular-nums">
+                                  {formatNaira(goodsPaid)}
+                                </p>
+                                <p className="text-xs text-[#666666] tabular-nums">
+                                  of {formatNaira(order.fullTotalNaira)}
+                                </p>
+                              </td>
+                              <td className="px-6 py-4 text-right whitespace-nowrap">
+                                {order.orderType === 'preorder' ? (
+                                  order.shippingFeeNaira > 0 ? (
+                                    <div>
+                                      <p className="text-base font-medium text-[#52005C] tabular-nums">
+                                        {formatNaira(order.shippingFeeNaira)}
+                                      </p>
+                                      <p className="text-xs text-[#666666]">
+                                        {shippingPaid >= order.shippingFeeNaira
+                                          ? 'Paid'
+                                          : 'Awaiting payment'}
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    <span className="text-sm text-[#666666]">Set on arrival</span>
+                                  )
+                                ) : (
+                                  <span className="text-sm text-[#4A4A4A] tabular-nums">
+                                    {order.deliveryFeeNaira > 0
+                                      ? formatNaira(order.deliveryFeeNaira)
+                                      : 'Pickup'}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-6 py-4 text-sm text-[#222222] whitespace-nowrap">
+                                {formatAdminOrderStatus(order.status)}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -768,8 +899,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     Products Manager ({adminProducts.length})
                   </h2>
                   <p className="mt-1.5 text-base text-[#555555]">
-                    Add products, upload photos, update naira pricing or expected arrival dates,
-                    and open, close, or deactivate items.
+                    Add products to Pre-Order With Tabsah or Available Goods, upload photos, update
+                    naira pricing, and open, close, or deactivate items.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
@@ -833,7 +964,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   type="text"
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
-                  placeholder="Search products or batch..."
+                  placeholder="Search products, section, or batch..."
                   className="w-full h-11 pl-10 pr-4 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none bg-white text-base"
                 />
               </div>
@@ -844,17 +975,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <thead className="bg-[#FAF7F9] text-[13px] font-medium tracking-[0.11em] uppercase text-[#666666] border-b border-[#F0D9E3]">
                       <tr>
                         <th className="px-6 py-3.5">Product</th>
+                        <th className="px-6 py-3.5">Section</th>
                         <th className="px-6 py-3.5">Category</th>
                         <th className="px-6 py-3.5 text-right">Price</th>
-                        <th className="px-6 py-3.5">Expected Arrival</th>
-                        <th className="px-6 py-3.5">Pre-Order</th>
+                        <th className="px-6 py-3.5">Timing</th>
+                        <th className="px-6 py-3.5">Ordering</th>
                         <th className="px-6 py-3.5 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EFE5EA]">
                       {filteredProducts.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-6 py-12 text-center text-base text-[#555555]">
+                          <td colSpan={7} className="px-6 py-12 text-center text-base text-[#555555]">
                             {adminProducts.length === 0
                               ? 'No products are in the database yet. Click "Import current catalogue" above or add a new product.'
                               : 'No products match your search.'}
@@ -896,6 +1028,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                   </div>
                                 </div>
                               </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <span
+                                  className={`inline-block px-2.5 py-0.5 text-[12px] font-semibold uppercase tracking-[0.08em] ${
+                                    product.listingType === 'available'
+                                      ? 'bg-[#52005C] text-white'
+                                      : 'bg-[#FFF1F6] text-[#E8005F] border border-[#F0D9E3]'
+                                  }`}
+                                >
+                                  {product.listingType === 'available' ? 'Available' : 'Pre-Order'}
+                                </span>
+                              </td>
                               <td className="px-6 py-4 text-sm text-[#555555] whitespace-nowrap">
                                 {cat ? cat.name : product.categorySlug}
                               </td>
@@ -905,7 +1048,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                   : formatNaira(product.priceNaira)}
                               </td>
                               <td className="px-6 py-4 text-sm text-[#4A4A4A] whitespace-nowrap">
-                                {formatArrivalDate(product.expectedArrivalDate)}
+                                {product.listingType === 'available'
+                                  ? 'In stock in Nigeria'
+                                  : 'About 3 months'}
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap">
                                 <button
@@ -963,8 +1108,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   Orders Manager ({orders.length})
                 </h2>
                 <p className="mt-1.5 text-base text-[#555555]">
-                  Update order statuses as stock arrives, balances are settled, and deliveries go
-                  out.
+                  Mark Pre-Order items as arrived to set the shipping fee, track shipping payments,
+                  and update orders as deliveries go out.
                 </p>
               </div>
 
@@ -987,9 +1132,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   className="h-11 px-3.5 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none bg-white text-base text-[#222222]"
                 >
                   <option value="all">All Statuses</option>
-                  {(['Awaiting payment', ...ORDER_STATUS_STEPS] as OrderStatus[]).map((status) => (
-                    <option key={status} value={status}>
-                      {status}
+                  {orderFilterStatusOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
@@ -1000,85 +1145,163 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <table className="w-full text-left text-sm">
                     <thead className="bg-[#FAF7F9] text-[13px] font-medium tracking-[0.11em] uppercase text-[#666666] border-b border-[#F0D9E3]">
                       <tr>
-                        <th className="px-6 py-3.5">Order and Date</th>
+                        <th className="px-6 py-3.5">Order and Section</th>
                         <th className="px-6 py-3.5">Customer and WhatsApp</th>
-                        <th className="px-6 py-3.5 text-right">Full Total</th>
-                        <th className="px-6 py-3.5 text-right">Paid Upfront</th>
-                        <th className="px-6 py-3.5 text-right">Balance Due</th>
-                        <th className="px-6 py-3.5">Status Control</th>
+                        <th className="px-6 py-3.5 text-right">Goods Paid</th>
+                        <th className="px-6 py-3.5 text-right">Shipping</th>
+                        <th className="px-6 py-3.5">Status and Arrival</th>
                         <th className="px-6 py-3.5 text-right">Items</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EFE5EA]">
                       {filteredOrders.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="px-6 py-10 text-center text-base text-[#555555]">
+                          <td colSpan={6} className="px-6 py-10 text-center text-base text-[#555555]">
                             No orders match the current filter.
                           </td>
                         </tr>
                       ) : (
-                        filteredOrders.map((order) => (
-                          <tr key={order.id} className="hover:bg-[#FFF1F6]/50">
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <p className="font-medium text-[#222222] tabular-nums">
-                                {order.orderNumber}
-                              </p>
-                              <p className="text-sm text-[#666666]">
-                                {formatArrivalDate(order.createdAt)}
-                              </p>
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <p className="font-medium text-[#222222]">{order.customerName}</p>
-                              <p className="text-sm text-[#666666]">{order.customerWhatsApp}</p>
-                            </td>
-                            <td className="px-6 py-4 text-right text-base font-medium text-[#222222] tabular-nums whitespace-nowrap">
-                              {formatNaira(order.fullTotalNaira)}
-                            </td>
-                            <td className="px-6 py-4 text-right whitespace-nowrap">
-                              <p className="text-base font-medium text-[#E8005F] tabular-nums">
-                                {formatNaira(order.depositPaidNaira)}
-                              </p>
-                              <p className="text-sm text-[#666666]">
-                                {order.depositPercentageApplied}% upfront
-                              </p>
-                            </td>
-                            <td className="px-6 py-4 text-right whitespace-nowrap">
-                              <p className="text-base font-medium text-[#52005C] tabular-nums">
-                                {formatNaira(order.balanceRemainingNaira)}
-                              </p>
-                              {order.balanceRemainingNaira === 0 && (
-                                <p className="text-sm text-[#52005C]">Paid in full</p>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <select
-                                aria-label={`Change status for ${order.orderNumber}`}
-                                value={order.status}
-                                onChange={(e) =>
-                                  void updateOrderStatus(order.id, e.target.value as OrderStatus)
-                                }
-                                className="h-9 px-2.5 border border-[#F0D9E3] bg-white text-sm text-[#222222] focus:border-[#E8005F] focus:outline-none"
-                              >
-                                {(['Awaiting payment', ...ORDER_STATUS_STEPS] as OrderStatus[]).map(
-                                  (st) => (
-                                    <option key={st} value={st}>
-                                      {st}
-                                    </option>
-                                  )
+                        filteredOrders.map((order) => {
+                          const goodsPaid = getGoodsPaidAmount(order);
+                          const shippingPaid = getShippingPaidAmount(order);
+                          const showArrivedAction = canMarkOrderArrived(order);
+                          const isAlreadyArrived =
+                            normalizeOrderStatus(order.status) === 'arrived';
+                          const statusOptions = ADMIN_ORDER_STATUS_OPTIONS.some(
+                            (o) => o.value === order.status
+                          )
+                            ? ADMIN_ORDER_STATUS_OPTIONS
+                            : [
+                                {
+                                  value: order.status,
+                                  label: formatAdminOrderStatus(order.status),
+                                },
+                                ...ADMIN_ORDER_STATUS_OPTIONS,
+                              ];
+
+                          return (
+                            <tr key={order.id} className="hover:bg-[#FFF1F6]/50 align-top">
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <p className="font-medium text-[#222222] tabular-nums">
+                                  {order.orderNumber}
+                                </p>
+                                <p className="text-sm text-[#666666] mt-0.5">
+                                  {formatArrivalDate(order.createdAt)}
+                                </p>
+                                <span
+                                  className={`inline-block mt-1.5 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] ${
+                                    order.orderType === 'available'
+                                      ? 'bg-[#52005C] text-white'
+                                      : 'bg-[#FFF1F6] text-[#E8005F] border border-[#F0D9E3]'
+                                  }`}
+                                >
+                                  {order.orderType === 'available'
+                                    ? 'Available Goods'
+                                    : 'Pre-Order'}
+                                </span>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <p className="font-medium text-[#222222]">{order.customerName}</p>
+                                <p className="text-sm text-[#666666]">{order.customerWhatsApp}</p>
+                              </td>
+                              <td className="px-6 py-4 text-right whitespace-nowrap">
+                                <p className="text-base font-medium text-[#E8005F] tabular-nums">
+                                  {formatNaira(goodsPaid)}
+                                </p>
+                                <p className="text-xs text-[#666666] tabular-nums">
+                                  Total: {formatNaira(order.fullTotalNaira)}
+                                </p>
+                                {isLegacyPartialOrder(order) && (
+                                  <p className="text-xs text-[#52005C] mt-0.5">
+                                    Legacy balance: {formatNaira(order.balanceRemainingNaira)}
+                                  </p>
                                 )}
-                              </select>
-                            </td>
-                            <td className="px-6 py-4 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => setInspectingOrder(order)}
-                                className="text-[13px] font-medium tracking-[0.1em] uppercase text-[#E8005F] hover:text-[#52005C] cursor-pointer"
-                              >
-                                View ({order.items.length})
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                              </td>
+                              <td className="px-6 py-4 text-right whitespace-nowrap">
+                                {order.orderType === 'preorder' ? (
+                                  order.shippingFeeNaira > 0 ? (
+                                    <div>
+                                      <p className="text-base font-medium text-[#52005C] tabular-nums">
+                                        {formatNaira(order.shippingFeeNaira)}
+                                      </p>
+                                      <p
+                                        className={`text-xs font-medium ${
+                                          shippingPaid >= order.shippingFeeNaira
+                                            ? 'text-[#047857]'
+                                            : 'text-[#E8005F]'
+                                        }`}
+                                      >
+                                        {shippingPaid >= order.shippingFeeNaira
+                                          ? `Paid (${formatNaira(shippingPaid)})`
+                                          : 'Awaiting shipping payment'}
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    <p className="text-sm text-[#666666]">Set on arrival</p>
+                                  )
+                                ) : (
+                                  <div>
+                                    <p className="text-base font-medium text-[#222222] tabular-nums">
+                                      {order.deliveryFeeNaira > 0
+                                        ? formatNaira(order.deliveryFeeNaira)
+                                        : '₦0'}
+                                    </p>
+                                    <p className="text-xs text-[#666666]">
+                                      {order.deliveryFeeNaira > 0
+                                        ? 'Delivery included'
+                                        : 'Pickup in Ikorodu'}
+                                    </p>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="flex flex-col items-start gap-2">
+                                  <select
+                                    aria-label={`Change status for ${order.orderNumber}`}
+                                    value={order.status}
+                                    onChange={(e) =>
+                                      void updateOrderStatus(
+                                        order.id,
+                                        e.target.value as OrderStatus
+                                      )
+                                    }
+                                    className="h-9 px-2.5 border border-[#F0D9E3] bg-white text-sm text-[#222222] focus:border-[#E8005F] focus:outline-none"
+                                  >
+                                    {statusOptions.map((st) => (
+                                      <option key={st.value} value={st.value}>
+                                        {st.label}
+                                      </option>
+                                    ))}
+                                  </select>
+
+                                  {showArrivedAction && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openArrivedModal(order)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#52005C] hover:bg-[#3D0045] text-white text-[12px] font-semibold tracking-[0.1em] uppercase transition-colors cursor-pointer"
+                                    >
+                                      <PackageCheck className="w-3.5 h-3.5" />
+                                      <span>
+                                        {isAlreadyArrived
+                                          ? 'Update shipping fee'
+                                          : 'Goods have arrived'}
+                                      </span>
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-6 py-4 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectingOrderId(order.id)}
+                                  className="text-[13px] font-medium tracking-[0.1em] uppercase text-[#E8005F] hover:text-[#52005C] cursor-pointer"
+                                >
+                                  View ({order.items.length})
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -1098,7 +1321,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   Payments Ledger
                 </h2>
                 <p className="mt-1.5 text-base text-[#555555]">
-                  Every Flutterwave deposit and balance payment recorded per pre-order. Older test
+                  Every Flutterwave goods and shipping payment recorded per order. Older test
                   entries are marked Simulated (old test).
                 </p>
               </div>
@@ -1106,26 +1329,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-l border-[#F0D9E3]">
                 <div className="bg-white border-r border-b border-[#F0D9E3] p-6">
                   <p className="text-[13px] font-medium tracking-[0.13em] uppercase text-[#666666]">
-                    Verified Upfront Collected
+                    Verified Goods Collected
                   </p>
                   <p className="mt-2 font-display text-3xl font-medium text-[#E8005F] tabular-nums">
-                    {formatNaira(totalDepositsReceived)}
+                    {formatNaira(totalGoodsPaymentsReceived)}
                   </p>
                 </div>
                 <div className="bg-white border-r border-b border-[#F0D9E3] p-6">
                   <p className="text-[13px] font-medium tracking-[0.13em] uppercase text-[#666666]">
-                    Verified Balances Collected
+                    Verified Shipping Collected
                   </p>
                   <p className="mt-2 font-display text-3xl font-medium text-[#52005C] tabular-nums">
-                    {formatNaira(totalBalancesReceived)}
+                    {formatNaira(totalShippingPaymentsReceived)}
                   </p>
                 </div>
                 <div className="bg-[#FFF1F6] border-r border-b border-[#F0D9E3] p-6">
                   <p className="text-[13px] font-medium tracking-[0.13em] uppercase text-[#E8005F]">
-                    Verified Revenue Received
+                    Total Verified Revenue
                   </p>
                   <p className="mt-2 font-display text-3xl font-medium text-[#222222] tabular-nums">
-                    {formatNaira(totalDepositsReceived + totalBalancesReceived)}
+                    {formatNaira(totalGoodsPaymentsReceived + totalShippingPaymentsReceived)}
                   </p>
                 </div>
               </div>
@@ -1170,10 +1393,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             <td className="px-6 py-4 whitespace-nowrap">
                               <span
                                 className={`text-sm font-medium ${
-                                  pay.type === 'Balance' ? 'text-[#52005C]' : 'text-[#E8005F]'
+                                  pay.type === 'Shipping' || pay.type === 'Balance'
+                                    ? 'text-[#52005C]'
+                                    : 'text-[#E8005F]'
                                 }`}
                               >
-                                {pay.type === 'Full Payment' ? 'Full Payment' : `${pay.type} Payment`}
+                                {formatPaymentTypeLabel(pay.type)}
                               </span>
                             </td>
                             <td className="px-6 py-4 text-sm text-[#4A4A4A] whitespace-nowrap">
@@ -1213,86 +1438,37 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 Store Settings
               </h2>
               <p className="text-base text-[#555555] mb-8 leading-relaxed">
-                Adjust the default upfront payment option, Nigerian delivery zone fees, and your
-                official WhatsApp support number. Changes update the storefront immediately.
+                Update your official WhatsApp support number and delivery fees for Available Goods
+                orders. Changes update the storefront immediately.
               </p>
 
               <form onSubmit={handleSaveSettings} className="space-y-8">
-                <div className="space-y-6">
-                  <div>
-                    <p className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-2">
-                      Default Upfront Payment Option
-                    </p>
-                    <div
-                      role="radiogroup"
-                      aria-label="Default upfront payment option"
-                      className="grid grid-cols-1 sm:grid-cols-3 gap-3"
-                    >
-                      {settings.upfrontOptions.map((pct) => {
-                        const selected = defaultUpfrontPct === pct;
-                        return (
-                          <label
-                            key={pct}
-                            className={`flex items-center justify-between gap-2 px-4 py-3 border-2 transition-colors cursor-pointer ${
-                              selected
-                                ? 'border-[#E8005F] bg-[#FFF1F6] text-[#E8005F]'
-                                : 'border-[#F0D9E3] bg-white text-[#222222] hover:border-[#52005C]'
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name="defaultUpfrontPct"
-                              value={pct}
-                              checked={selected}
-                              onChange={() => setDefaultUpfrontPct(pct)}
-                              className="sr-only"
-                            />
-                            <span className="text-base font-medium">
-                              {pct === 100 ? '100% (Pay in full)' : `${pct}% upfront`}
-                            </span>
-                            <span
-                              aria-hidden="true"
-                              className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                                selected
-                                  ? 'border-[#E8005F] bg-[#E8005F]'
-                                  : 'border-[#C9B3BF] bg-white'
-                              }`}
-                            >
-                              {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                    <p className="mt-2 text-sm text-[#666666]">
-                      Customers can choose 50%, 75%, or 100% (Pay in full) at checkout. Default is
-                      50 percent.
-                    </p>
-                  </div>
-
-                  <div className="max-w-sm">
-                    <label
-                      htmlFor="set-whatsapp"
-                      className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-2"
-                    >
-                      Store WhatsApp Number
-                    </label>
-                    <input
-                      id="set-whatsapp"
-                      type="text"
-                      required
-                      value={whatsAppNumber}
-                      onChange={(e) => setWhatsAppNumber(e.target.value)}
-                      className="w-full h-11 px-3.5 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none text-base"
-                    />
-                    <p className="mt-1.5 text-sm text-[#666666]">Include country code, e.g. +234.</p>
-                  </div>
+                <div className="max-w-sm">
+                  <label
+                    htmlFor="set-whatsapp"
+                    className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-2"
+                  >
+                    Store WhatsApp Number
+                  </label>
+                  <input
+                    id="set-whatsapp"
+                    type="text"
+                    required
+                    value={whatsAppNumber}
+                    onChange={(e) => setWhatsAppNumber(e.target.value)}
+                    className="w-full h-11 px-3.5 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none text-base"
+                  />
+                  <p className="mt-1.5 text-sm text-[#666666]">Include country code, e.g. +234.</p>
                 </div>
 
                 <div className="pt-6 border-t border-[#EFE5EA]">
-                  <h3 className="font-display text-xl font-medium text-[#222222] mb-4">
+                  <h3 className="font-display text-xl font-medium text-[#222222] mb-1">
                     Delivery Fees by Zone (₦)
                   </h3>
+                  <p className="text-sm text-[#666666] mb-4">
+                    Used at checkout for Available Goods orders. Pre-Order shipping fees are set
+                    per order when goods arrive in Nigeria.
+                  </p>
                   <div className="divide-y divide-[#EFE5EA] border border-[#F0D9E3]">
                     {feeRows.map((zone) => (
                       <div
@@ -1322,10 +1498,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
                 <div className="bg-[#FFF1F6] border border-[#F0D9E3] p-5 text-base text-[#4A4A4A] leading-relaxed">
                   <strong className="font-medium text-[#52005C]">Flutterwave Payments Note:</strong>{' '}
-                  Upfront payment options ({settings.upfrontOptions.join('%, ')}%) are read from
-                  your Supabase store settings table. Checkout and balance payments open
-                  Flutterwave in test mode and remain Pending until server verification confirms
-                  them.
+                  Customers pay the full price of their goods at checkout. For Pre-Order With
+                  Tabsah orders, customers return to My Orders to pay the shipping fee via
+                  Flutterwave after you mark their goods as arrived.
                 </div>
 
                 <button
@@ -1341,13 +1516,96 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
       </div>
 
+      {/* Mark Goods Arrived Modal */}
+      {arrivedModalOrder && (
+        <div className="fixed inset-0 z-50 bg-[#222222]/55 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#F0D9E3] w-full max-w-md p-7 space-y-5">
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#EFE5EA]">
+              <div>
+                <p className="text-[12px] font-semibold tracking-[0.16em] uppercase text-[#52005C]">
+                  Pre-Order Arrival
+                </p>
+                <h3 className="font-display text-2xl font-medium text-[#222222] mt-0.5">
+                  Goods Have Arrived
+                </h3>
+                <p className="text-sm text-[#666666] mt-0.5">
+                  Order {arrivedModalOrder.orderNumber} for {arrivedModalOrder.customerName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setArrivedModalOrder(null)}
+                aria-label="Close arrival modal"
+                className="p-1.5 hover:bg-[#FFF1F6] text-[#666666] hover:text-[#E8005F] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleMarkArrivedSubmit} className="space-y-4">
+              <p className="text-base text-[#4A4A4A] leading-relaxed">
+                Enter the shipping fee in Naira. This marks the order as arrived and unlocks the
+                shipping payment button in the customer&apos;s account.
+              </p>
+
+              <div>
+                <label
+                  htmlFor="arrived-shipping-fee"
+                  className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-1.5"
+                >
+                  Shipping Fee in Naira (₦)
+                </label>
+                <input
+                  id="arrived-shipping-fee"
+                  type="number"
+                  min={100}
+                  step={100}
+                  required
+                  value={arrivedShippingFeeInput}
+                  onChange={(e) => setArrivedShippingFeeInput(e.target.value)}
+                  placeholder="e.g. 6500"
+                  className="w-full h-11 px-3.5 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none text-base tabular-nums"
+                />
+              </div>
+
+              {arrivedShippingError && (
+                <p
+                  role="alert"
+                  className="text-sm font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-4 py-3"
+                >
+                  {arrivedShippingError}
+                </p>
+              )}
+
+              <div className="pt-3 border-t border-[#EFE5EA] flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={savingArrivedShipping}
+                  onClick={() => setArrivedModalOrder(null)}
+                  className="px-5 py-2.5 border border-[#F0D9E3] hover:border-[#52005C] disabled:opacity-60 text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingArrivedShipping}
+                  className="px-6 py-2.5 bg-[#E8005F] hover:bg-[#C4004F] disabled:opacity-60 text-white text-[13px] font-semibold tracking-[0.13em] uppercase cursor-pointer"
+                >
+                  {savingArrivedShipping ? 'Saving...' : 'Save Shipping Fee'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Add / Edit Product Modal */}
       {productModalOpen && (
         <div className="fixed inset-0 z-50 bg-[#222222]/55 flex items-center justify-center p-4">
           <div className="bg-white border border-[#F0D9E3] w-full max-w-xl max-h-[90vh] overflow-y-auto p-7">
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#EFE5EA]">
               <h3 className="font-display text-2xl font-medium text-[#222222]">
-                {editingProductId ? 'Edit Pre-Order Product' : 'Add New Pre-Order Product'}
+                {editingProductId ? 'Edit Product' : 'Add New Product'}
               </h3>
               <button
                 type="button"
@@ -1360,6 +1618,74 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </div>
 
             <form onSubmit={handleSaveProduct} className="mt-6 space-y-5">
+              {/* Section Choice */}
+              <div>
+                <p className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-2">
+                  Section
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-label="Product section"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
+                  {(
+                    [
+                      {
+                        value: 'preorder' as ListingType,
+                        title: 'Pre-Order With Tabsah',
+                        note: 'From China, about 3 months',
+                      },
+                      {
+                        value: 'available' as ListingType,
+                        title: 'Available Goods',
+                        note: 'In stock in Nigeria',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = prodListingType === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`flex items-start justify-between gap-3 p-3.5 border-2 transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#E8005F] bg-[#FFF1F6]'
+                            : 'border-[#F0D9E3] bg-white hover:border-[#52005C]'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="prodListingType"
+                          value={opt.value}
+                          checked={selected}
+                          onChange={() => setProdListingType(opt.value)}
+                          className="sr-only"
+                        />
+                        <div>
+                          <p
+                            className={`text-sm font-semibold ${
+                              selected ? 'text-[#E8005F]' : 'text-[#222222]'
+                            }`}
+                          >
+                            {opt.title}
+                          </p>
+                          <p className="text-xs text-[#666666] mt-0.5">{opt.note}</p>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                            selected
+                              ? 'border-[#E8005F] bg-[#E8005F]'
+                              : 'border-[#C9B3BF] bg-white'
+                          }`}
+                        >
+                          {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-1.5">
                   Product Name
@@ -1408,18 +1734,29 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-1.5">
-                    Expected Arrival Date
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={prodArrival}
-                    onChange={(e) => setProdArrival(e.target.value)}
-                    className="w-full h-11 px-3.5 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none text-base"
-                  />
-                </div>
+                {prodListingType === 'available' ? (
+                  <div>
+                    <label className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-1.5">
+                      Stock Date (Optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={prodArrival}
+                      onChange={(e) => setProdArrival(e.target.value)}
+                      className="w-full h-11 px-3.5 border border-[#F0D9E3] focus:border-[#E8005F] focus:outline-none text-base"
+                    />
+                  </div>
+                ) : (
+                  <div className="bg-[#FFF1F6] border border-[#F0D9E3] px-3.5 py-2.5 flex items-center">
+                    <p className="text-sm text-[#4A4A4A] leading-snug">
+                      Pre-order items display{' '}
+                      <strong className="font-medium text-[#52005C]">
+                        Arrives in about 3 months
+                      </strong>
+                      .
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[13px] font-medium tracking-[0.13em] uppercase text-[#222222] mb-1.5">
@@ -1572,7 +1909,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     onChange={(e) => setProdOpen(e.target.checked)}
                     className="w-4 h-4 accent-[#E8005F]"
                   />
-                  <span>Pre-Order Open</span>
+                  <span>
+                    {prodListingType === 'preorder'
+                      ? 'Pre-Order Open'
+                      : 'In Stock (Open for Orders)'}
+                  </span>
                 </label>
 
                 <label className="inline-flex items-center gap-2 text-base text-[#222222] cursor-pointer">
@@ -1627,7 +1968,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setInspectingOrder(null)}
+                onClick={() => setInspectingOrderId(null)}
                 aria-label="Close order detail"
                 className="p-1.5 hover:bg-[#FFF1F6] text-[#666666] hover:text-[#E8005F] cursor-pointer"
               >
@@ -1670,18 +2011,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
             <div className="text-base space-y-1.5 text-[#4A4A4A]">
               <p>
-                <strong className="font-medium text-[#222222]">Upfront Option:</strong>{' '}
-                {inspectingOrder.depositPercentageApplied === 100
-                  ? '100% upfront (Paid in full)'
-                  : `${inspectingOrder.depositPercentageApplied}% upfront`}
+                <strong className="font-medium text-[#222222]">Section:</strong>{' '}
+                {inspectingOrder.orderType === 'available'
+                  ? 'Available Goods'
+                  : 'Pre-Order With Tabsah'}
               </p>
               <p>
-                <strong className="font-medium text-[#222222]">Expected Arrival:</strong>{' '}
-                {formatArrivalDate(inspectingOrder.expectedArrivalDate)}
+                <strong className="font-medium text-[#222222]">Timing:</strong>{' '}
+                {inspectingOrder.orderType === 'available'
+                  ? 'In stock in Nigeria'
+                  : 'Arrives in about 3 months from China'}
               </p>
               <p>
                 <strong className="font-medium text-[#222222]">Status:</strong>{' '}
-                {inspectingOrder.status}
+                {formatAdminOrderStatus(inspectingOrder.status)}
               </p>
             </div>
 
@@ -1704,31 +2047,62 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-l border-[#F0D9E3] text-sm">
               <div className="bg-white border-r border-b border-[#F0D9E3] p-3.5">
-                <p className="text-[13px] tracking-[0.08em] uppercase text-[#666666]">Full Total</p>
+                <p className="text-[13px] tracking-[0.08em] uppercase text-[#666666]">Order Total</p>
                 <p className="mt-1 font-medium text-base text-[#222222] tabular-nums">
                   {formatNaira(inspectingOrder.fullTotalNaira)}
                 </p>
               </div>
               <div className="bg-[#FFF1F6] border-r border-b border-[#F0D9E3] p-3.5">
-                <p className="text-[13px] tracking-[0.08em] uppercase text-[#E8005F]">
-                  Paid ({inspectingOrder.depositPercentageApplied}%)
-                </p>
+                <p className="text-[13px] tracking-[0.08em] uppercase text-[#E8005F]">Goods Paid</p>
                 <p className="mt-1 font-medium text-base text-[#E8005F] tabular-nums">
-                  {formatNaira(inspectingOrder.depositPaidNaira)}
+                  {formatNaira(getGoodsPaidAmount(inspectingOrder))}
                 </p>
               </div>
               <div className="bg-white border-r border-b border-[#F0D9E3] p-3.5">
                 <p className="text-[13px] tracking-[0.08em] uppercase text-[#52005C]">
-                  Balance Due
+                  {inspectingOrder.orderType === 'preorder' ? 'Shipping Fee' : 'Delivery Fee'}
                 </p>
-                <p className="mt-1 font-medium text-base text-[#52005C] tabular-nums">
-                  {formatNaira(inspectingOrder.balanceRemainingNaira)}
-                </p>
-                {inspectingOrder.balanceRemainingNaira === 0 && (
-                  <p className="mt-0.5 text-sm text-[#52005C]">Paid in full</p>
+                {inspectingOrder.orderType === 'preorder' ? (
+                  <>
+                    <p className="mt-1 font-medium text-base text-[#52005C] tabular-nums">
+                      {inspectingOrder.shippingFeeNaira > 0
+                        ? formatNaira(inspectingOrder.shippingFeeNaira)
+                        : 'Not set yet'}
+                    </p>
+                    {inspectingOrder.shippingFeeNaira > 0 && (
+                      <p className="mt-0.5 text-xs text-[#666666]">
+                        {getShippingPaidAmount(inspectingOrder) >= inspectingOrder.shippingFeeNaira
+                          ? `Paid (${formatNaira(getShippingPaidAmount(inspectingOrder))})`
+                          : 'Awaiting shipping payment'}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="mt-1 font-medium text-base text-[#52005C] tabular-nums">
+                    {inspectingOrder.deliveryFeeNaira > 0
+                      ? formatNaira(inspectingOrder.deliveryFeeNaira)
+                      : 'Free pickup'}
+                  </p>
                 )}
               </div>
             </div>
+
+            {canMarkOrderArrived(inspectingOrder) && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => openArrivedModal(inspectingOrder)}
+                  className="w-full py-3 px-5 bg-[#52005C] hover:bg-[#3D0045] text-white text-[13px] font-semibold tracking-[0.14em] uppercase inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <PackageCheck className="w-4 h-4" />
+                  <span>
+                    {normalizeOrderStatus(inspectingOrder.status) === 'arrived'
+                      ? 'Update Shipping Fee'
+                      : 'Goods Have Arrived, Set Shipping Fee'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

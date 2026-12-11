@@ -1,5 +1,6 @@
 import { PRODUCT_IMAGES_BUCKET, supabase } from '../config/supabase';
 import {
+  ListingType,
   Order,
   OrderItem,
   OrderStatus,
@@ -209,15 +210,21 @@ export function mapProductRow(row: Record<string, unknown>): DbProductWithActive
       ? Math.min(...variants.map((v) => v.priceNaira))
       : basePrice;
 
-  const arrivalDate = String(row.arrival_date ?? row.expected_arrival_date ?? '2026-12-06').slice(
-    0,
-    10
-  );
+  const rawListingType = String(row.listing_type ?? 'preorder').trim().toLowerCase();
+  const listingType: ListingType = rawListingType === 'available' ? 'available' : 'preorder';
+
+  const rawArrival = row.arrival_date ?? row.expected_arrival_date;
+  const arrivalDate =
+    typeof rawArrival === 'string' && rawArrival.trim() ? rawArrival.trim().slice(0, 10) : '';
+
   const description = String(row.description ?? '');
   const shortSummary =
     typeof row.short_summary === 'string' && row.short_summary.trim()
       ? row.short_summary.trim()
-      : description.slice(0, 140) || 'Curated pre-order batch item.';
+      : description.slice(0, 140) ||
+        (listingType === 'available'
+          ? 'In stock in Nigeria and ready for delivery.'
+          : 'Pre-order item sourced from China.');
 
   const batchCode =
     typeof row.batch_code === 'string' && row.batch_code.trim()
@@ -231,10 +238,15 @@ export function mapProductRow(row: Record<string, unknown>): DbProductWithActive
           label: String(s.label ?? ''),
           value: String(s.value ?? ''),
         }))
-      : [
-          { label: 'Expected Arrival', value: arrivalDate },
-          { label: 'Batch Code', value: batchCode },
-        ];
+      : listingType === 'preorder'
+        ? [
+            { label: 'Section', value: 'Pre-Order With Tabsah' },
+            { label: 'Arrival Time', value: 'About 3 months from China' },
+          ]
+        : [
+            { label: 'Section', value: 'Available Goods' },
+            { label: 'Availability', value: 'In stock in Nigeria' },
+          ];
 
   const isActive = row.active !== false;
 
@@ -243,6 +255,7 @@ export function mapProductRow(row: Record<string, unknown>): DbProductWithActive
     slug: String(row.slug ?? row.id),
     name: String(row.name ?? 'Untitled Product'),
     categorySlug: String(row.category ?? row.category_slug ?? 'home-and-kitchen'),
+    listingType,
     priceNaira: lowestVariantPrice > 0 ? lowestVariantPrice : basePrice,
     variants,
     shortSummary,
@@ -262,7 +275,7 @@ function normalizeOrderItems(rawItems: unknown, fallbackArrival: string): OrderI
   if (!Array.isArray(rawItems)) return [];
   return rawItems.map((entry: Record<string, unknown>, idx) => ({
     productId: String(entry.product_id ?? entry.productId ?? `item-${idx}`),
-    productName: String(entry.product_name ?? entry.productName ?? 'Pre-order item'),
+    productName: String(entry.product_name ?? entry.productName ?? 'Order item'),
     variantLabel:
       typeof (entry.variant_label ?? entry.variantLabel) === 'string' &&
       String(entry.variant_label ?? entry.variantLabel).trim()
@@ -283,7 +296,7 @@ export function mapOrderRow(row: Record<string, unknown>): Order {
   const fallbackArrival =
     typeof rawExpectedArrival === 'string' && rawExpectedArrival.trim()
       ? rawExpectedArrival.slice(0, 10)
-      : '2026-12-06';
+      : '';
   const items = normalizeOrderItems(row.items, fallbackArrival);
   const latestItemArrival = items.reduce(
     (latest, entry) =>
@@ -294,13 +307,19 @@ export function mapOrderRow(row: Record<string, unknown>): Order {
     typeof rawExpectedArrival === 'string' && rawExpectedArrival.trim()
       ? rawExpectedArrival.slice(0, 10)
       : latestItemArrival;
+
+  const rawOrderType = String(row.order_type ?? 'preorder').trim().toLowerCase();
+  const orderType: ListingType = rawOrderType === 'available' ? 'available' : 'preorder';
+
   const deliveryFeeNaira = Number(row.delivery_fee ?? row.delivery_fee_naira ?? 0);
   const fullTotalNaira = Number(row.total ?? row.full_total_naira ?? 0);
   const subtotalNaira = Number(
     row.subtotal ?? Math.max(0, fullTotalNaira - deliveryFeeNaira)
   );
+  const shippingFeeNaira = Number(row.shipping_fee ?? 0);
+  const shippingPaidNaira = Number(row.shipping_paid ?? 0);
   const depositPercentageApplied = Number(
-    row.upfront_percent ?? row.deposit_percentage_applied ?? 50
+    row.upfront_percent ?? row.deposit_percentage_applied ?? 100
   );
   const depositPaidNaira = Number(row.deposit_paid ?? row.deposit_paid_naira ?? 0);
   const balanceRemainingNaira = Number(row.balance_due ?? row.balance_remaining_naira ?? 0);
@@ -317,12 +336,16 @@ export function mapOrderRow(row: Record<string, unknown>): Order {
   return {
     id: String(row.id),
     orderNumber: String(row.order_number ?? row.id),
+    orderType,
     customerId: String(row.customer_id ?? ''),
     customerName: String(row.customer_name ?? ''),
     customerEmail: String(row.email ?? row.customer_email ?? ''),
     customerWhatsApp: String(row.phone ?? row.customer_phone ?? ''),
     deliveryZoneId: String(row.delivery_zone_id ?? 'lagos-mainland'),
-    deliveryZoneLabel: String(row.delivery_zone_label ?? 'Standard Delivery'),
+    deliveryZoneLabel: String(
+      row.delivery_zone_label ??
+        (orderType === 'preorder' ? 'Shipping paid on arrival in Nigeria' : 'Standard Delivery')
+    ),
     deliveryAddress,
     deliveryCity,
     deliveryState,
@@ -333,10 +356,12 @@ export function mapOrderRow(row: Record<string, unknown>): Order {
     subtotalNaira,
     deliveryFeeNaira,
     fullTotalNaira,
+    shippingFeeNaira,
+    shippingPaidNaira,
     depositPercentageApplied,
     depositPaidNaira,
     balanceRemainingNaira,
-    status: String(row.status ?? 'Deposit paid, waiting for stock') as OrderStatus,
+    status: String(row.status ?? 'Awaiting payment') as OrderStatus,
   };
 }
 
@@ -346,8 +371,18 @@ export function mapPaymentRow(
 ): PaymentRecord {
   const orderId = String(row.order_id ?? '');
   const linkedOrder = ordersById.get(orderId);
-  const kind = String(row.kind ?? 'deposit').toLowerCase();
-  const type: PaymentRecord['type'] = kind === 'balance' ? 'Balance' : 'Deposit';
+  const kind = String(row.kind ?? 'goods').trim().toLowerCase();
+  let type: PaymentRecord['type'];
+  if (kind === 'goods') {
+    type = 'Goods';
+  } else if (kind === 'shipping') {
+    type = 'Shipping';
+  } else if (kind === 'balance') {
+    type = 'Balance';
+  } else {
+    type = 'Deposit';
+  }
+
   const rawStatus = String(row.status ?? 'pending').trim().toLowerCase();
 
   let displayStatus: string;

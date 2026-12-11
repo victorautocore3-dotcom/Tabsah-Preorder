@@ -28,9 +28,9 @@ export const Footer: React.FC = () => {
               </span>
             </button>
             <p className="text-base text-white/80 leading-relaxed max-w-sm">
-              Thoughtfully sourced home, fashion, beauty, and everyday objects delivered across
-              Nigeria. Choose 50%, 75%, or 100% upfront at checkout and settle any remaining balance
-              once your batch lands in Lagos.
+              Two clear ways to shop with Tabsah across Nigeria. Order goods from China with full
+              upfront payment and pay shipping when they land, or shop Available Goods already in
+              Nigeria.
             </p>
             <div className="pt-1">
               <a
@@ -40,7 +40,7 @@ export const Footer: React.FC = () => {
                 className="inline-flex items-center gap-2.5 px-5 py-3 bg-[#E8005F] hover:bg-[#C4004F] text-white text-[13px] tracking-[0.14em] uppercase font-semibold transition-colors"
               >
                 <MessageCircle className="w-4 h-4 text-white stroke-[1.75]" />
-                <span>WhatsApp Concierge</span>
+                <span>WhatsApp Care</span>
               </a>
             </div>
           </div>
@@ -140,7 +140,7 @@ export const Footer: React.FC = () => {
                   onClick={() => navigate({ page: 'account', tab: 'orders' })}
                   className="hover:text-white transition-colors cursor-pointer text-left"
                 >
-                  My Orders & Balance Payment
+                  My Orders
                 </button>
               </li>
               <li>

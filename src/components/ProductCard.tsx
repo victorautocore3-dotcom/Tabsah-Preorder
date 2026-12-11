@@ -1,11 +1,5 @@
 import React from 'react';
-import {
-  calculateDepositAndBalance,
-  formatArrivalDate,
-  formatNaira,
-  getLowestVariant,
-  Product,
-} from '../data/storeData';
+import { formatNaira, getLowestVariant, Product } from '../data/storeData';
 import { useStore } from '../context/StoreContext';
 import { ProductImage } from './ProductImage';
 
@@ -14,13 +8,12 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
-  const { categories, navigate, addToCart, settings } = useStore();
+  const { categories, navigate, addToCart } = useStore();
   const category = categories.find((c) => c.slug === product.categorySlug);
   const lowestVariant = getLowestVariant(product);
   const hasVariants = lowestVariant !== null;
   const displayPrice = lowestVariant ? lowestVariant.priceNaira : product.priceNaira;
-  const minUpfrontPct = Math.min(...settings.upfrontOptions);
-  const { deposit } = calculateDepositAndBalance(displayPrice, minUpfrontPct);
+  const isAvailable = product.listingType === 'available';
 
   return (
     <article className="group flex flex-col min-w-0 max-w-full">
@@ -37,13 +30,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
         />
         <div className="absolute top-3.5 left-3.5">
-          {product.isPreOrderOpen ? (
-            <span className="inline-block bg-[#52005C] text-white text-[13px] tracking-[0.12em] uppercase font-semibold px-2.5 py-1">
-              Pre-Order
+          {!product.isPreOrderOpen ? (
+            <span className="inline-block bg-[#222222] text-white text-[13px] tracking-[0.12em] uppercase font-medium px-2.5 py-1">
+              Unavailable
+            </span>
+          ) : isAvailable ? (
+            <span className="inline-block bg-[#E8005F] text-white text-[13px] tracking-[0.12em] uppercase font-semibold px-2.5 py-1">
+              In Stock
             </span>
           ) : (
-            <span className="inline-block bg-[#222222] text-white text-[13px] tracking-[0.12em] uppercase font-medium px-2.5 py-1">
-              Closed
+            <span className="inline-block bg-[#52005C] text-white text-[13px] tracking-[0.12em] uppercase font-semibold px-2.5 py-1">
+              Pre-Order
             </span>
           )}
         </div>
@@ -66,20 +63,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         </button>
 
         <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span className="text-base font-semibold text-[#222222] tabular-nums">
+          <span className="text-lg font-semibold text-[#E8005F] tabular-nums">
             {hasVariants ? `From ${formatNaira(displayPrice)}` : formatNaira(displayPrice)}
-          </span>
-          <span className="text-sm font-medium text-[#E8005F] tabular-nums">
-            Deposit from {formatNaira(deposit)}
           </span>
         </div>
 
-        <p className="mt-1 text-sm text-[#666666]">
-          Pay 50%, 75% or 100% upfront at checkout
-        </p>
-
-        <p className="mt-0.5 text-sm text-[#666666]">
-          Arrives {formatArrivalDate(product.expectedArrivalDate)}
+        <p className="mt-1.5 text-sm text-[#555555]">
+          {isAvailable ? 'In stock in Nigeria, ready now' : 'Arrives in about 3 months'}
         </p>
 
         <div className="mt-4 pt-3 border-t border-[#EFE5EA] flex items-center justify-between gap-3">
@@ -93,7 +83,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
                 : 'text-[#999999] cursor-not-allowed'
             }`}
           >
-            {product.isPreOrderOpen ? 'Add to Cart' : 'Pre-Order Closed'}
+            {product.isPreOrderOpen ? 'Add to Cart' : 'Unavailable'}
           </button>
           <button
             type="button"

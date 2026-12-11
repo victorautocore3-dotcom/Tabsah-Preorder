@@ -28,6 +28,7 @@ const AppShell: React.FC = () => {
       case 'shop':
         return (
           <ShopPage
+            initialSection={route.section}
             initialCategorySlug={route.categorySlug}
             initialSearchQuery={route.searchQuery}
           />

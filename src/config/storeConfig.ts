@@ -1,7 +1,6 @@
 /**
  * Store configuration for Pre Order With Tabsah.
- * Keep default deposit percentage, delivery fees,
- * and store contact details in this single config file.
+ * Keeps delivery fees for Available Goods and store contact details in one place.
  * Flutterwave checkout settings live in src/config/flutterwave.ts.
  */
 
@@ -29,9 +28,6 @@ export interface StoreConfig {
   businessName: string;
   currencySymbol: string;
   currencyCode: string;
-  upfrontOptions: number[];
-  defaultUpfrontPercentage: number;
-  depositPercentage: number;
   storeWhatsAppNumber: string;
   storeEmail: string;
   storeAddress: string;
@@ -46,9 +42,6 @@ export const STORE_CONFIG: StoreConfig = {
   businessName: 'Tabsah Preorder & Importation',
   currencySymbol: '₦',
   currencyCode: 'NGN',
-  upfrontOptions: [50, 75, 100],
-  defaultUpfrontPercentage: 50,
-  depositPercentage: 50,
   storeWhatsAppNumber: '+2349020059393',
   storeEmail: 'toluwalopeesther80@gmail.com',
   storeAddress: 'House 91, Abuja Estate, Aleke, Ikorodu, Lagos State',
@@ -68,30 +61,30 @@ export const STORE_CONFIG: StoreConfig = {
     {
       id: 'lagos-island',
       label: 'Lagos Island (Lekki, VI, Ikoyi, Ajah)',
-      description: 'Same day or next day dispatch once your batch arrives in Lagos.',
+      description: 'Fast dispatch across Lagos Island for in-stock goods.',
       feeNaira: 4500,
-      estimatedDays: '1 to 2 working days after arrival',
+      estimatedDays: '1 to 2 working days',
     },
     {
       id: 'lagos-mainland',
       label: 'Lagos Mainland (Ikeja, Surulere, Yaba, Gbagada)',
       description: 'Doorstep courier delivery across all Lagos Mainland areas.',
       feeNaira: 3500,
-      estimatedDays: '1 to 2 working days after arrival',
+      estimatedDays: '1 to 2 working days',
     },
     {
       id: 'abuja-ph',
       label: 'Abuja & Port Harcourt',
-      description: 'Tracked interstate express delivery to your doorstep or pickup park.',
+      description: 'Tracked interstate delivery to your doorstep or pickup park.',
       feeNaira: 6500,
-      estimatedDays: '2 to 4 working days after arrival',
+      estimatedDays: '2 to 4 working days',
     },
     {
       id: 'nationwide',
       label: 'Other Nigerian States (Ibadan, Enugu, Kano, Benin, Others)',
-      description: 'Reliable nationwide logistics to all 36 states.',
+      description: 'Nationwide delivery to all 36 states.',
       feeNaira: 7500,
-      estimatedDays: '3 to 5 working days after arrival',
+      estimatedDays: '3 to 5 working days',
     },
   ],
 };

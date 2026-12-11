@@ -2,12 +2,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { DeliveryZoneFee, STORE_CONFIG, StoreConfig } from '../config/storeConfig';
 import { supabase } from '../config/supabase';
 import {
-  calculateDepositAndBalance,
   Category,
   CustomerAccount,
   getLowestVariant,
   INITIAL_CATEGORIES,
   INITIAL_PRODUCTS,
+  isOrderArrivedAwaitingShipping,
+  isOrderAwaitingGoodsPayment,
+  ListingType,
   Order,
   OrderStatus,
   PaymentRecord,
@@ -35,7 +37,6 @@ export interface CartItem {
   productId: string;
   variantLabel?: string;
   quantity: number;
-  upfrontPercentage?: number;
 }
 
 export interface CheckoutPayload {
@@ -47,7 +48,6 @@ export interface CheckoutPayload {
   deliveryCity: string;
   deliveryState: string;
   deliveryNote: string;
-  upfrontPercentage: number;
 }
 
 export interface CatalogueImportResult {
@@ -88,21 +88,16 @@ interface StoreContextValue {
     unitPriceNaira: number;
     quantity: number;
     lineTotal: number;
-    upfrontPercentage: number;
-    payNowNaira: number;
-    balanceNaira: number;
   }[];
   cartSubtotal: number;
+  cartSections: ListingType[];
+  cartSection: ListingType | null;
+  cartHasMixedSections: boolean;
   toast: ToastMessage | null;
   showToast: (text: string) => void;
 
   // Cart actions
-  addToCart: (
-    productId: string,
-    quantity?: number,
-    variantLabel?: string,
-    upfrontPercentage?: number
-  ) => void;
+  addToCart: (productId: string, quantity?: number, variantLabel?: string) => void;
   updateCartQuantity: (productId: string, quantity: number, variantLabel?: string) => void;
   removeFromCart: (productId: string, variantLabel?: string) => void;
   clearCart: () => void;
@@ -142,12 +137,15 @@ interface StoreContextValue {
     payNowAmount?: number;
     error?: string;
   }>;
-  payOrderBalance: (orderId: string) => Promise<{
+  initiateOrderPayment: (
+    orderId: string,
+    preferredKind?: 'goods' | 'shipping'
+  ) => Promise<{
     ok: boolean;
     order?: Order;
     paymentRef?: string;
     amount?: number;
-    kind?: 'deposit' | 'balance';
+    kind?: 'goods' | 'shipping';
     error?: string;
   }>;
   refreshOrderById: (orderId: string) => Promise<Order | null>;
@@ -164,8 +162,11 @@ interface StoreContextValue {
   setProductActive: (productId: string, active: boolean) => Promise<{ ok: boolean; error?: string }>;
   toggleProductPreOrder: (productId: string) => Promise<{ ok: boolean; error?: string }>;
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<{ ok: boolean; error?: string }>;
+  markOrderArrived: (
+    orderId: string,
+    shippingFeeNaira: number
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateSettings: (updates: {
-    defaultUpfrontPercentage: number;
     storeWhatsAppNumber: string;
     deliveryFees: DeliveryZoneFee[];
   }) => Promise<{ ok: boolean; error?: string }>;
@@ -241,25 +242,6 @@ function readHistoryNavIdx(): number | null {
   return typeof state?.tabsahNavIdx === 'number' && state.tabsahNavIdx >= 0
     ? state.tabsahNavIdx
     : null;
-}
-
-function parseUpfrontOptions(rawValue: unknown): number[] {
-  const fallback = [50, 75, 100];
-  try {
-    let parsed = rawValue;
-    if (typeof rawValue === 'string') {
-      parsed = JSON.parse(rawValue);
-    }
-    if (Array.isArray(parsed)) {
-      const nums = parsed
-        .map((n) => Number(n))
-        .filter((n) => Number.isFinite(n) && n > 0 && n <= 100);
-      if (nums.length > 0) return nums;
-    }
-  } catch {
-    // Fall back to default options.
-  }
-  return fallback;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -397,34 +379,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [navigate]
   );
-
-  // Load upfront options from store_settings (gracefully falling back to [50, 75, 100])
-  const loadStoreSettings = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from('store_settings')
-        .select('key, value')
-        .eq('key', 'upfront_options')
-        .maybeSingle();
-
-      if (!error && data && data.value !== undefined) {
-        const parsedOptions = parseUpfrontOptions(data.value);
-        setSettings((prev) => {
-          const nextDefault = parsedOptions.includes(prev.defaultUpfrontPercentage)
-            ? prev.defaultUpfrontPercentage
-            : parsedOptions[0];
-          return {
-            ...prev,
-            upfrontOptions: parsedOptions,
-            defaultUpfrontPercentage: nextDefault,
-            depositPercentage: nextDefault,
-          };
-        });
-      }
-    } catch {
-      // Keep default [50, 75, 100] fallback.
-    }
-  }, []);
 
   // Load active storefront products (never falls back to INITIAL_PRODUCTS)
   const loadPublicProducts = useCallback(async () => {
@@ -593,7 +547,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await Promise.all([
           fetchOrdersAndPaymentsForUser(user.id, adminFlag),
           loadPublicProducts(),
-          loadStoreSettings(),
           adminFlag ? loadAdminProducts() : Promise.resolve(),
         ]);
       } catch {
@@ -602,14 +555,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setAuthLoading(false);
       }
     },
-    [fetchOrdersAndPaymentsForUser, loadAdminProducts, loadPublicProducts, loadStoreSettings]
+    [fetchOrdersAndPaymentsForUser, loadAdminProducts, loadPublicProducts]
   );
 
-  // Initial bootstrap: load settings, products, and Supabase Auth session
+  // Initial bootstrap: load products and Supabase Auth session
   useEffect(() => {
     let active = true;
 
-    void loadStoreSettings();
     void loadPublicProducts();
 
     supabase.auth.getSession().then(({ data }) => {
@@ -628,13 +580,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       active = false;
       subscription.unsubscribe();
     };
-  }, [hydrateSessionUser, loadPublicProducts, loadStoreSettings]);
+  }, [hydrateSessionUser, loadPublicProducts]);
 
   const cartDetailedItems = useMemo(() => {
-    const defaultPct = settings.upfrontOptions.includes(50)
-      ? 50
-      : settings.defaultUpfrontPercentage;
-
     return cart
       .map((item) => {
         const product = products.find((p) => p.id === item.productId);
@@ -656,15 +604,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? `${product.id}::${resolvedVariantLabel}`
           : product.id;
         const lineTotal = unitPriceNaira * item.quantity;
-        const upfrontPercentage =
-          item.upfrontPercentage !== undefined &&
-          settings.upfrontOptions.includes(item.upfrontPercentage)
-            ? item.upfrontPercentage
-            : defaultPct;
-        const { deposit: payNowNaira, balance: balanceNaira } = calculateDepositAndBalance(
-          lineTotal,
-          upfrontPercentage
-        );
 
         return {
           cartKey,
@@ -673,9 +612,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           unitPriceNaira,
           quantity: item.quantity,
           lineTotal,
-          upfrontPercentage,
-          payNowNaira,
-          balanceNaira,
         };
       })
       .filter(
@@ -688,12 +624,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           unitPriceNaira: number;
           quantity: number;
           lineTotal: number;
-          upfrontPercentage: number;
-          payNowNaira: number;
-          balanceNaira: number;
         } => entry !== null
       );
-  }, [cart, products, settings.defaultUpfrontPercentage, settings.upfrontOptions]);
+  }, [cart, products]);
 
   const cartCount = useMemo(
     () => cartDetailedItems.reduce((sum, item) => sum + item.quantity, 0),
@@ -705,15 +638,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [cartDetailedItems]
   );
 
-  const addToCart = (
-    productId: string,
-    quantity = 1,
-    variantLabel?: string,
-    upfrontPercentage?: number
-  ) => {
+  const cartSections = useMemo<ListingType[]>(() => {
+    const found = new Set<ListingType>();
+    for (const entry of cartDetailedItems) {
+      found.add(entry.product.listingType === 'available' ? 'available' : 'preorder');
+    }
+    return Array.from(found);
+  }, [cartDetailedItems]);
+
+  const cartHasMixedSections = cartSections.length > 1;
+  const cartSection: ListingType | null = cartSections.length === 1 ? cartSections[0] : null;
+
+  const addToCart = (productId: string, quantity = 1, variantLabel?: string) => {
     const product = products.find((p) => p.id === productId);
     if (!product || !product.isPreOrderOpen) {
-      showToast('This item is currently closed for pre-order.');
+      showToast('This item is currently unavailable.');
       return;
     }
 
@@ -723,14 +662,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         product.variants.find((v) => v.label === variantLabel) ?? getLowestVariant(product);
       resolvedVariantLabel = matched?.label;
     }
-
-    const defaultPct = settings.upfrontOptions.includes(50)
-      ? 50
-      : settings.defaultUpfrontPercentage;
-    const resolvedUpfrontPct =
-      upfrontPercentage !== undefined && settings.upfrontOptions.includes(upfrontPercentage)
-        ? upfrontPercentage
-        : defaultPct;
 
     setCart((prev) => {
       const existing = prev.find(
@@ -745,7 +676,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? {
                 ...entry,
                 quantity: entry.quantity + quantity,
-                upfrontPercentage: resolvedUpfrontPct,
               }
             : entry
         );
@@ -756,7 +686,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           productId,
           variantLabel: resolvedVariantLabel,
           quantity,
-          upfrontPercentage: resolvedUpfrontPct,
         },
       ];
     });
@@ -1005,12 +934,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const placeOrder = async (payload: CheckoutPayload) => {
     if (!currentCustomer) {
-      return { ok: false, error: 'Please sign in before placing your pre-order.' };
+      return { ok: false, error: 'Please sign in before placing your order.' };
     }
     if (cartDetailedItems.length === 0) {
       return { ok: false, error: 'Your cart is empty.' };
     }
+    if (cartHasMixedSections) {
+      return {
+        ok: false,
+        error:
+          'Your cart has items from both Pre-Order With Tabsah and Available Goods. Please order each section separately.',
+      };
+    }
 
+    const orderType: ListingType = cartSection ?? 'preorder';
     const zone =
       settings.deliveryFees.find((z) => z.id === payload.deliveryZoneId) ??
       settings.deliveryFees[0];
@@ -1023,22 +960,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       product_image: entry.product.image,
       unit_price: entry.unitPriceNaira,
       quantity: entry.quantity,
-      expected_arrival_date: entry.product.expectedArrivalDate,
+      expected_arrival_date: entry.product.expectedArrivalDate || '',
     }));
 
-    const latestArrival = cartDetailedItems.reduce(
-      (latest, entry) =>
-        entry.product.expectedArrivalDate > latest ? entry.product.expectedArrivalDate : latest,
-      cartDetailedItems[0].product.expectedArrivalDate
-    );
-
     const subtotalNaira = cartSubtotal;
-    const deliveryFeeNaira = zone ? zone.feeNaira : 0;
+    const deliveryFeeNaira = orderType === 'available' ? (zone ? zone.feeNaira : 0) : 0;
     const fullTotalNaira = subtotalNaira + deliveryFeeNaira;
-    const appliedUpfrontPct = settings.upfrontOptions.includes(payload.upfrontPercentage)
-      ? payload.upfrontPercentage
-      : settings.defaultUpfrontPercentage;
-    const { deposit, balance } = calculateDepositAndBalance(fullTotalNaira, appliedUpfrontPct);
 
     const cleanDeliveryAddress = payload.deliveryAddress.trim();
     const cleanDeliveryCity = payload.deliveryCity.trim();
@@ -1059,28 +986,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const orderNumber = `TB-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const paymentRef = `TB-FLW-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    const { data: insertedOrderRow, error: orderError } = await supabase
-      .from('orders')
-      .insert({
-        order_number: orderNumber,
-        customer_id: currentCustomer.id,
-        customer_name: payload.name.trim(),
-        phone: payload.whatsApp.trim(),
-        email: cleanEmail,
-        items: orderItemsJsonb,
-        delivery_fee: deliveryFeeNaira,
-        total: fullTotalNaira,
-        upfront_percent: appliedUpfrontPct,
-        deposit_paid: 0,
-        balance_due: fullTotalNaira,
-        status: 'Awaiting payment',
-        delivery_address: cleanDeliveryAddress,
-        delivery_city: cleanDeliveryCity,
-        delivery_state: cleanDeliveryState,
-        delivery_note: cleanDeliveryNote || null,
-      })
-      .select('*')
-      .single();
+    const { data: insertedOrderRow, error: orderError } = await insertRowResilient<
+      Record<string, unknown>
+    >('orders', {
+      order_number: orderNumber,
+      order_type: orderType,
+      customer_id: currentCustomer.id,
+      customer_name: payload.name.trim(),
+      phone: payload.whatsApp.trim(),
+      email: cleanEmail,
+      items: orderItemsJsonb,
+      delivery_fee: deliveryFeeNaira,
+      total: fullTotalNaira,
+      upfront_percent: 100,
+      deposit_paid: 0,
+      balance_due: 0,
+      shipping_fee: 0,
+      shipping_paid: 0,
+      status: 'Awaiting payment',
+      delivery_address: cleanDeliveryAddress,
+      delivery_city: cleanDeliveryCity,
+      delivery_state: cleanDeliveryState,
+      delivery_note: cleanDeliveryNote || null,
+    });
 
     if (orderError || !insertedOrderRow) {
       return {
@@ -1090,13 +1018,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const mappedOrder = mapOrderRow(insertedOrderRow as Record<string, unknown>);
-    mappedOrder.deliveryZoneLabel = zone ? zone.label : 'Standard Delivery';
-    mappedOrder.expectedArrivalDate = latestArrival;
+    mappedOrder.deliveryZoneLabel =
+      orderType === 'available'
+        ? zone?.label ?? 'Standard Delivery'
+        : 'Shipping paid on arrival in Nigeria';
 
     const { error: paymentError } = await insertRowResilient('payments', {
       order_id: mappedOrder.id,
-      kind: 'deposit',
-      amount: deposit,
+      kind: 'goods',
+      amount: fullTotalNaira,
       reference: paymentRef,
       tx_ref: paymentRef,
       provider: 'Flutterwave',
@@ -1110,7 +1040,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
-    // Also keep the customer's delivery address saved in auth metadata for future checkouts
+    // Keep the customer's delivery address saved in auth metadata for future checkouts
     void supabase.auth.updateUser({
       data: {
         full_name: payload.name.trim(),
@@ -1125,49 +1055,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ok: true,
       order: mappedOrder,
       paymentRef,
-      payNowAmount: deposit,
+      payNowAmount: fullTotalNaira,
     };
   };
 
-  const payOrderBalance = async (orderId: string) => {
+  const initiateOrderPayment = async (
+    orderId: string,
+    preferredKind?: 'goods' | 'shipping'
+  ) => {
     if (!currentCustomer) {
       return { ok: false, error: 'Please sign in to make a payment.' };
     }
 
-    let target = orders.find((o) => o.id === orderId);
-    if (!target) {
-      const { data: fetchedRow } = await supabase
-        .from('orders')
-        .select('*')
-        .eq('id', orderId)
-        .maybeSingle();
-      if (fetchedRow) {
-        target = mapOrderRow(fetchedRow as Record<string, unknown>);
-      }
+    // Always read the freshest order row from Supabase before creating a payment
+    let target: Order | undefined;
+    const { data: fetchedRow } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .maybeSingle();
+
+    if (fetchedRow) {
+      target = mapOrderRow(fetchedRow as Record<string, unknown>);
+    } else {
+      target = orders.find((o) => o.id === orderId);
     }
 
     if (!target) {
       return { ok: false, error: 'Order not found.' };
     }
 
-    const isAwaitingInitialPayment =
-      target.status === 'Awaiting payment' || target.depositPaidNaira <= 0;
-
     let amountToPay = 0;
-    let kind: 'deposit' | 'balance' = 'balance';
+    let kind: 'goods' | 'shipping' = 'goods';
 
-    if (isAwaitingInitialPayment) {
-      const { deposit } = calculateDepositAndBalance(
-        target.fullTotalNaira,
-        target.depositPercentageApplied
-      );
-      amountToPay = deposit;
-      kind = 'deposit';
-    } else if (target.balanceRemainingNaira > 0) {
-      amountToPay = target.balanceRemainingNaira;
-      kind = 'balance';
+    const wantsShipping =
+      preferredKind === 'shipping' ||
+      (preferredKind !== 'goods' && isOrderArrivedAwaitingShipping(target));
+
+    if (wantsShipping) {
+      if (target.shippingFeeNaira <= 0) {
+        return { ok: false, error: 'Shipping fee has not been set for this order yet.' };
+      }
+      if (target.shippingPaidNaira >= target.shippingFeeNaira) {
+        return { ok: false, error: 'Shipping fee has already been paid for this order.' };
+      }
+      amountToPay = target.shippingFeeNaira;
+      kind = 'shipping';
+    } else if (isOrderAwaitingGoodsPayment(target)) {
+      amountToPay = target.fullTotalNaira;
+      kind = 'goods';
     } else {
-      return { ok: false, error: 'This order is already fully paid.' };
+      return { ok: false, error: 'This order has already been paid.' };
     }
 
     if (amountToPay <= 0) {
@@ -1293,22 +1231,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       uploadedUrls.push(uploadRes.url);
     }
 
-    const { data: insertedRow, error: insertErr } = await insertRowResilient<
-      Record<string, unknown>
-    >('products', {
+    const listingType: ListingType = product.listingType === 'available' ? 'available' : 'preorder';
+    const cleanArrivalDate = product.expectedArrivalDate?.trim() || '';
+
+    const productPayload: Record<string, unknown> = {
       name: product.name.trim(),
       slug,
       category: product.categorySlug,
+      listing_type: listingType,
       price: product.priceNaira,
       description: product.description.trim(),
       short_summary: product.shortSummary.trim(),
       images: uploadedUrls,
-      arrival_date: product.expectedArrivalDate,
       batch_code: product.batchCode.trim() || 'TAB-114',
       featured: product.featured,
       is_preorder_open: product.isPreOrderOpen,
       active: true,
-    });
+    };
+    if (cleanArrivalDate) {
+      productPayload.arrival_date = cleanArrivalDate;
+    }
+
+    let { data: insertedRow, error: insertErr } = await insertRowResilient<
+      Record<string, unknown>
+    >('products', productPayload);
+
+    // If arrival_date has a NOT NULL constraint in Postgres and was omitted for a pre-order item, retry safely
+    if (insertErr && insertErr.code === '23502' && !productPayload.arrival_date) {
+      const retryRes = await insertRowResilient<Record<string, unknown>>('products', {
+        ...productPayload,
+        arrival_date: new Date().toISOString().slice(0, 10),
+      });
+      insertedRow = retryRes.data;
+      insertErr = retryRes.error;
+    }
 
     if (insertErr || !insertedRow) {
       return { ok: false, error: insertErr?.message || 'Could not save product.' };
@@ -1375,8 +1331,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     if (updates.name !== undefined) patch.name = updates.name.trim();
     if (updates.categorySlug !== undefined) patch.category = updates.categorySlug;
+    if (updates.listingType !== undefined) patch.listing_type = updates.listingType;
     if (updates.priceNaira !== undefined) patch.price = updates.priceNaira;
-    if (updates.expectedArrivalDate !== undefined) patch.arrival_date = updates.expectedArrivalDate;
+    if (updates.expectedArrivalDate !== undefined && updates.expectedArrivalDate.trim()) {
+      patch.arrival_date = updates.expectedArrivalDate.trim();
+    }
     if (updates.batchCode !== undefined) patch.batch_code = updates.batchCode.trim() || 'TAB-114';
     if (updates.shortSummary !== undefined) patch.short_summary = updates.shortSummary.trim();
     if (updates.description !== undefined) patch.description = updates.description.trim();
@@ -1443,9 +1402,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
     if (!isAdmin) return { ok: false, error: 'Not authorised.' };
-    const isSettled = status === 'Fully paid' || status === 'Shipped' || status === 'Delivered';
     const patch: Record<string, unknown> = { status };
-    if (isSettled) {
+    const normalized = String(status).trim().toLowerCase();
+    if (normalized === 'delivered' || normalized === 'fully paid' || normalized === 'shipped') {
       patch.balance_due = 0;
     }
 
@@ -1456,32 +1415,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     await refreshOrdersAndPayments();
-    showToast(`Order status updated to ${status}.`);
+    showToast('Order status updated.');
+    return { ok: true };
+  };
+
+  const markOrderArrived = async (orderId: string, shippingFeeNaira: number) => {
+    if (!isAdmin) return { ok: false, error: 'Not authorised.' };
+    const roundedFee = Math.round(Number(shippingFeeNaira));
+    if (!Number.isFinite(roundedFee) || roundedFee <= 0) {
+      return { ok: false, error: 'Please enter a valid shipping fee greater than 0.' };
+    }
+
+    const { error } = await updateRowResilient('orders', orderId, {
+      shipping_fee: roundedFee,
+      status: 'arrived',
+    });
+
+    if (error) {
+      showToast(`Could not save arrival and shipping fee: ${error.message}`);
+      return { ok: false, error: error.message };
+    }
+
+    await refreshOrdersAndPayments();
+    showToast('Order marked as arrived. Customer can now pay the shipping fee.');
     return { ok: true };
   };
 
   const updateSettings = async (updates: {
-    defaultUpfrontPercentage: number;
     storeWhatsAppNumber: string;
     deliveryFees: DeliveryZoneFee[];
   }) => {
     if (!isAdmin) return { ok: false, error: 'Not authorised.' };
-    setSettings((prev) => {
-      const validDefault = prev.upfrontOptions.includes(updates.defaultUpfrontPercentage)
-        ? updates.defaultUpfrontPercentage
-        : prev.defaultUpfrontPercentage;
-      return {
-        ...prev,
-        defaultUpfrontPercentage: validDefault,
-        depositPercentage: validDefault,
-        storeWhatsAppNumber: updates.storeWhatsAppNumber.trim(),
-        deliveryFees: updates.deliveryFees,
-      };
-    });
-
-    await supabase
-      .from('store_settings')
-      .upsert({ key: 'upfront_options', value: settings.upfrontOptions }, { onConflict: 'key' });
+    setSettings((prev) => ({
+      ...prev,
+      storeWhatsAppNumber: updates.storeWhatsAppNumber.trim(),
+      deliveryFees: updates.deliveryFees,
+    }));
 
     showToast('Store settings saved.');
     return { ok: true };
@@ -1565,6 +1534,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: item.name,
         slug: item.slug,
         category: item.categorySlug,
+        listing_type: item.listingType || 'preorder',
         price: item.priceNaira,
         description: item.description,
         short_summary: item.shortSummary,
@@ -1646,6 +1616,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     cartCount,
     cartDetailedItems,
     cartSubtotal,
+    cartSections,
+    cartSection,
+    cartHasMixedSections,
     toast,
     showToast,
     addToCart,
@@ -1658,7 +1631,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     logoutCustomer,
     updateCustomerDetails,
     placeOrder,
-    payOrderBalance,
+    initiateOrderPayment,
     refreshOrderById,
     lookupOrderByNumber,
     refreshCatalogue,
@@ -1668,6 +1641,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProductActive,
     toggleProductPreOrder,
     updateOrderStatus,
+    markOrderArrived,
     updateSettings,
     importBuiltInCatalogue,
     getWhatsAppUrl,

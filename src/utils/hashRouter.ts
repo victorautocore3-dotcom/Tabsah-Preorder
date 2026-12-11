@@ -1,3 +1,5 @@
+import { ListingType } from '../data/storeData';
+
 export type InfoSlug =
   | 'preorder-terms'
   | 'refund-policy'
@@ -9,7 +11,7 @@ export type AdminTabSlug = 'overview' | 'products' | 'orders' | 'payments' | 'se
 
 export type RouteView =
   | { page: 'home' }
-  | { page: 'shop'; categorySlug?: string; searchQuery?: string }
+  | { page: 'shop'; section?: ListingType; categorySlug?: string; searchQuery?: string }
   | { page: 'product'; productSlug: string }
   | { page: 'cart' }
   | { page: 'checkout' }
@@ -51,8 +53,16 @@ export function routeToHash(route: RouteView): string {
       const base = route.categorySlug
         ? `#/shop/${encodeURIComponent(route.categorySlug)}`
         : '#/shop';
+      const params = new URLSearchParams();
+      if (route.section === 'preorder' || route.section === 'available') {
+        params.set('section', route.section);
+      }
       const q = route.searchQuery?.trim();
-      return q ? `${base}?q=${encodeURIComponent(q)}` : base;
+      if (q) {
+        params.set('q', q);
+      }
+      const qs = params.toString();
+      return qs ? `${base}?${qs}` : base;
     }
     case 'product':
       return `#/product/${encodeURIComponent(route.productSlug)}`;
@@ -103,9 +113,17 @@ export function hashToRoute(hash: string, pathname = '/'): RouteView {
 
   if (first === 'shop') {
     const categorySlug = segments[1] ? safeDecode(segments[1]) : undefined;
+    const rawSection = params.get('section')?.trim().toLowerCase();
+    const section: ListingType | undefined =
+      rawSection === 'available'
+        ? 'available'
+        : rawSection === 'preorder'
+          ? 'preorder'
+          : undefined;
     const searchQuery = params.get('q') ?? undefined;
     return {
       page: 'shop',
+      section,
       categorySlug,
       searchQuery: searchQuery && searchQuery.trim() ? searchQuery : undefined,
     };

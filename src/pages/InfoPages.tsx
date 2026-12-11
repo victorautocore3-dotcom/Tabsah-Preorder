@@ -66,7 +66,7 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
             <>
               <div className="pb-6 border-b border-[#F0D9E3]">
                 <p className="text-[13px] tracking-[0.18em] uppercase text-[#52005C] mb-2">
-                  Updated November 2026
+                  How Our Store Works
                 </p>
                 <h1 className="font-display text-4xl sm:text-5xl font-medium text-[#222222]">
                   Pre-Order Terms
@@ -76,40 +76,36 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
               <div className="space-y-7 text-base text-[#4A4A4A] leading-relaxed">
                 <div>
                   <h2 className="font-display text-2xl font-medium text-[#222222] mb-2">
-                    1. How upfront payment secures your item
+                    1. Full payment for your goods
                   </h2>
                   <p>
-                    Every product listed on Pre Order With Tabsah is ordered specifically for our
-                    batch customers. At checkout, you can choose to pay 50%, 75%, or 100% (pay in
-                    full) upfront across your full order total (products plus delivery fee). Your
-                    upfront payment locks in your item price in naira and reserves your unit with
-                    our international supplier.
+                    You pay the full price of your goods upfront at checkout. This secures your
+                    order straight away at the listed naira price. There is no part payment.
                   </p>
                 </div>
 
                 <div>
                   <h2 className="font-display text-2xl font-medium text-[#222222] mb-2">
-                    2. Expected arrival dates
+                    2. Pre-Order With Tabsah (goods from China)
                   </h2>
                   <p>
-                    Each product displays its expected arrival date at our Lagos hub (
-                    {settings.businessName}, {settings.storeAddress}). Most air cargo batches
-                    arrive on or before the stated date. If airline schedules or customs clearance
-                    cause a short delay of 3 to 5 working days, we will notify you promptly on
-                    WhatsApp and email.
+                    Items in Pre-Order With Tabsah are ordered from China and take about 3 months to
+                    arrive in Nigeria. Shipping is not included in the price you pay at checkout.
+                    Once your goods land in Nigeria and pass our check, we tell you the shipping
+                    fee. You pay the shipping fee right inside your account before we deliver to
+                    you.
                   </p>
                 </div>
 
                 <div>
                   <h2 className="font-display text-2xl font-medium text-[#222222] mb-2">
-                    3. Paying your remaining balance
+                    3. Available Goods (already in Nigeria)
                   </h2>
                   <p>
-                    If you chose 50% or 75% upfront, once your batch lands in Lagos and passes our
-                    physical quality check, we update your order status to Balance due and send you
-                    a WhatsApp message. You can settle the remaining balance directly inside your
-                    Customer Dashboard. Nothing is delivered until the full amount is paid. Orders
-                    paid 100% in full at checkout move straight to dispatch once inspected.
+                    Items in Available Goods are already in stock in Nigeria. At checkout, you pay
+                    the full price of the goods plus your chosen delivery fee, or choose pickup at
+                    our Ikorodu hub. Please order Pre-Order items and Available Goods separately so
+                    each order is processed smoothly.
                   </p>
                 </div>
 
@@ -118,9 +114,9 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
                     4. Holding period after arrival
                   </h2>
                   <p>
-                    We hold arrived pre-order items safely at our Lagos hub ({settings.storeAddress}
-                    ) for up to 14 days from the arrival notification date. If you need extra time
-                    because you are travelling, simply message us on WhatsApp or email{' '}
+                    We keep arrived pre-order items safely at our Lagos hub ({settings.storeAddress}
+                    ) for up to 14 days after we let you know they have landed. If you are
+                    travelling and need extra time, message us on WhatsApp or email{' '}
                     <a
                       href={`mailto:${settings.storeEmail}`}
                       className="font-medium text-[#E8005F] hover:text-[#52005C] underline underline-offset-4"
@@ -151,20 +147,19 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
                     1. Supplier stock shortage or long delay
                   </h2>
                   <p>
-                    If a supplier runs out of your item before shipment, or if a batch is delayed by
-                    more than 14 days past its expected arrival date, you are entitled to a 100%
-                    refund of your deposit back to your Nigerian bank account within 48 hours.
+                    If a supplier runs out of your item before shipment, you receive a 100% refund
+                    of your payment back to your Nigerian bank account within 48 hours.
                   </p>
                 </div>
 
                 <div>
                   <h2 className="font-display text-2xl font-medium text-[#222222] mb-2">
-                    2. Damaged or incorrect items
+                    2. Damaged or wrong items
                   </h2>
                   <p>
                     We inspect every item in Lagos before sending it out. If an item arrives damaged
-                    in transit or differs from what you ordered, contact us on WhatsApp within 48
-                    hours of delivery with a clear photo. We will arrange a free replacement or a
+                    in transit or is different from what you ordered, contact us on WhatsApp within
+                    48 hours of delivery with a clear photo. We will arrange a free replacement or a
                     full refund.
                   </p>
                 </div>
@@ -174,10 +169,10 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
                     3. Change of mind after ordering
                   </h2>
                   <p>
-                    Because we purchase and pay overseas suppliers on your behalf as soon as a batch
-                    closes, deposits cannot be refunded for change of mind once procurement has
-                    started. However, if you reach out within 24 hours of placing your order, we
-                    will gladly cancel and refund your deposit or move it to another item.
+                    For pre-order items, we pay overseas suppliers on your behalf shortly after your
+                    order is placed. If you change your mind within 24 hours of placing your order,
+                    message us on WhatsApp and we will gladly cancel and refund your payment or move
+                    it to another item.
                   </p>
                 </div>
               </div>
@@ -201,9 +196,9 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
                     1. Information we collect
                   </h2>
                   <p>
-                    When you place a pre-order or create an account, we collect your name, WhatsApp
+                    When you place an order or create an account, we collect your name, WhatsApp
                     phone number, email address, and delivery address. We collect only what we need
-                    to keep you updated on your batch and deliver your parcel safely.
+                    to keep you updated and deliver your parcel safely.
                   </p>
                 </div>
 
@@ -213,8 +208,8 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
                   </h2>
                   <p>
                     Your WhatsApp number and email are used for order confirmations, arrival
-                    updates, balance reminders, and courier coordination. We never sell, rent, or
-                    share your phone number or email with third-party marketers.
+                    updates, shipping fee notices, and delivery coordination. We never sell, rent,
+                    or share your phone number or email with third-party marketers.
                   </p>
                 </div>
 
@@ -236,19 +231,27 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
             <>
               <div className="pb-6 border-b border-[#F0D9E3]">
                 <p className="text-[13px] tracking-[0.18em] uppercase text-[#52005C] mb-2">
-                  Nationwide Logistics
+                  Nationwide Delivery
                 </p>
                 <h1 className="font-display text-4xl sm:text-5xl font-medium text-[#222222]">
                   Delivery Information
                 </h1>
               </div>
 
-              <p className="text-base text-[#4A4A4A] leading-relaxed">
-                All pre-order batches arrive at our Lagos hub ({settings.businessName},{' '}
-                {settings.storeAddress}). Nothing is delivered until the full amount is paid. As
-                soon as your order is paid in full and inspected, your parcel is packed and handed
-                to our dispatch riders or trusted interstate courier partners.
-              </p>
+              <div className="space-y-4 text-base text-[#4A4A4A] leading-relaxed">
+                <p>
+                  <strong className="font-semibold text-[#52005C]">Pre-Order With Tabsah:</strong>{' '}
+                  Goods come from China and take about 3 months to arrive at our Lagos hub (
+                  {settings.storeAddress}). Shipping is not charged at checkout. When your goods
+                  land in Nigeria, we tell you the shipping fee and you pay it inside your account
+                  before we send your parcel out.
+                </p>
+                <p>
+                  <strong className="font-semibold text-[#52005C]">Available Goods:</strong> Items
+                  in stock in Nigeria are ready right away. Choose your delivery zone at checkout
+                  below, or pick up from our Ikorodu hub.
+                </p>
+              </div>
 
               <div className="divide-y divide-[#F0D9E3] border-t border-b border-[#F0D9E3]">
                 {settings.deliveryFees.map((zone) => (
@@ -272,9 +275,9 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
 
               <div className="bg-[#FFF1F6] border border-[#F0D9E3] p-6 text-base text-[#3D3D3D] leading-relaxed">
                 <strong className="text-[#52005C]">Hub Pickup in Ikorodu:</strong> Prefer to send
-                your own rider or pick up in person at {settings.storeAddress}? Let us know on
-                WhatsApp once your order is paid in full, and we will confirm your pickup slot
-                (Monday to Saturday, 9:00 AM to 6:00 PM WAT).
+                your own rider or pick up in person at {settings.storeAddress}? Message us on
+                WhatsApp once your order is ready, and we will confirm your pickup slot (Monday to
+                Saturday, 9:00 AM to 6:00 PM WAT).
               </div>
             </>
           )}
@@ -283,7 +286,7 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
             <>
               <div className="pb-6 border-b border-[#F0D9E3]">
                 <p className="text-[13px] tracking-[0.18em] uppercase text-[#52005C] mb-2">
-                  Client Concierge
+                  Client Care
                 </p>
                 <h1 className="font-display text-4xl sm:text-5xl font-medium text-[#222222]">
                   Contact Pre Order With Tabsah
@@ -296,8 +299,8 @@ export const InfoPages: React.FC<InfoPagesProps> = ({ slug }) => {
                     Fastest way to reach us: WhatsApp
                   </h2>
                   <p className="mt-1.5 text-base text-[#4A4A4A]">
-                    Chat directly with our Lagos team for batch dates, sizing, bulk requests, or
-                    order updates.
+                    Chat directly with our Lagos team for pre-order timing, available stock, sizing,
+                    or order updates.
                   </p>
                 </div>
                 <a

@@ -1,12 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, MessageCircle, Minus, Plus } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import {
-  calculateDepositAndBalance,
-  formatArrivalDate,
-  formatNaira,
-  getLowestVariant,
-} from '../data/storeData';
+import { formatNaira, getLowestVariant } from '../data/storeData';
 import { ProductImage } from '../components/ProductImage';
 import { ProductCard } from '../components/ProductCard';
 import { BackButton } from '../components/BackButton';
@@ -16,26 +11,18 @@ interface ProductDetailPageProps {
 }
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlug }) => {
-  const { products, productsLoading, categories, navigate, addToCart, settings, getWhatsAppUrl } =
+  const { products, productsLoading, categories, navigate, addToCart, getWhatsAppUrl } =
     useStore();
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
 
   const product = products.find((p) => p.slug === productSlug) ?? null;
   const lowestVariant = product ? getLowestVariant(product) : undefined;
-  const upfrontOptions =
-    settings.upfrontOptions && settings.upfrontOptions.length > 0
-      ? settings.upfrontOptions
-      : [50, 75, 100];
-  const defaultUpfrontPct = upfrontOptions.includes(50)
-    ? 50
-    : settings.defaultUpfrontPercentage;
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedVariantLabel, setSelectedVariantLabel] = useState<string>(
     lowestVariant?.label ?? ''
   );
-  const [selectedUpfrontPct, setSelectedUpfrontPct] = useState<number>(defaultUpfrontPct);
 
   useEffect(() => {
     if (!product) return;
@@ -44,14 +31,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
     setJustAdded(false);
     const nextLowest = getLowestVariant(product);
     setSelectedVariantLabel(nextLowest?.label ?? '');
-    setSelectedUpfrontPct(defaultUpfrontPct);
-  }, [product?.id, defaultUpfrontPct]);
-
-  useEffect(() => {
-    if (!upfrontOptions.includes(selectedUpfrontPct)) {
-      setSelectedUpfrontPct(defaultUpfrontPct);
-    }
-  }, [defaultUpfrontPct, selectedUpfrontPct, upfrontOptions]);
+  }, [product?.id]);
 
   if (productsLoading) {
     return (
@@ -72,10 +52,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
             Catalogue
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#222222]">
-            This pre-order item is not available right now
+            This item is not available right now
           </h1>
           <p className="mt-3 text-base text-[#555555]">
-            Return to the catalogue to browse active pre-order batches.
+            Return to the catalogue to browse our current products.
           </p>
           <button
             type="button"
@@ -89,9 +69,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
     );
   }
 
+  const isAvailable = product.listingType === 'available';
   const category = categories.find((c) => c.slug === product.categorySlug);
   const relatedProducts = products
-    .filter((p) => p.id !== product.id && (p.categorySlug === product.categorySlug || p.featured))
+    .filter(
+      (p) =>
+        p.id !== product.id &&
+        p.listingType === product.listingType &&
+        (p.categorySlug === product.categorySlug || p.featured)
+    )
     .slice(0, 4);
 
   const galleryImages = product.gallery.length > 0 ? product.gallery : [product.image];
@@ -99,20 +85,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
   const selectedVariant =
     product.variants?.find((v) => v.label === selectedVariantLabel) ?? lowestVariant;
   const activeUnitPrice = selectedVariant ? selectedVariant.priceNaira : product.priceNaira;
-
   const lineFullTotal = activeUnitPrice * quantity;
-  const { deposit, balance } = calculateDepositAndBalance(lineFullTotal, selectedUpfrontPct);
 
   const handleAddToCart = () => {
     if (!product.isPreOrderOpen) return;
-    addToCart(product.id, quantity, selectedVariant?.label, selectedUpfrontPct);
+    addToCart(product.id, quantity, selectedVariant?.label);
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 2600);
   };
 
   return (
     <div className="w-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 py-10 sm:py-14">
-      {/* Quiet Breadcrumb Bar */}
+      {/* Breadcrumb Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-8 mb-10 border-b border-[#EFE5EA]">
         <nav className="text-[13px] tracking-[0.14em] uppercase text-[#666666] flex items-center gap-2 flex-wrap min-w-0">
           <button
@@ -123,27 +107,41 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
             Home
           </button>
           <span aria-hidden="true">/</span>
+          <button
+            type="button"
+            onClick={() => navigate({ page: 'shop', section: product.listingType })}
+            className="hover:text-[#E8005F] cursor-pointer"
+          >
+            {isAvailable ? 'Available Goods' : 'Pre-Order With Tabsah'}
+          </button>
           {category && (
             <>
+              <span aria-hidden="true">/</span>
               <button
                 type="button"
-                onClick={() => navigate({ page: 'shop', categorySlug: category.slug })}
+                onClick={() =>
+                  navigate({
+                    page: 'shop',
+                    section: product.listingType,
+                    categorySlug: category.slug,
+                  })
+                }
                 className="hover:text-[#E8005F] cursor-pointer"
               >
                 {category.name}
               </button>
-              <span aria-hidden="true">/</span>
             </>
           )}
+          <span aria-hidden="true">/</span>
           <span className="text-[#222222] font-medium break-words">{product.name}</span>
         </nav>
 
-        <BackButton fallback={{ page: 'shop' }} />
+        <BackButton fallback={{ page: 'shop', section: product.listingType }} />
       </div>
 
-      {/* Main Split: Large Flush Photo Left, Calm Editorial Purchase Column Right */}
+      {/* Main Split: Photo Left, Purchase Column Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-start">
-        {/* Left: Generous Studio Gallery */}
+        {/* Left: Studio Gallery */}
         <div className="lg:col-span-7 space-y-5 min-w-0">
           <div className="aspect-[4/3] w-full bg-[#F8F5F7] overflow-hidden">
             <ProductImage
@@ -181,36 +179,40 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 pt-2 border-t border-[#EFE5EA] text-sm">
             <div className="pt-2 sm:pt-3 min-w-0">
-              <p className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">Batch Code</p>
-              <p className="mt-1 font-medium text-[#222222] tabular-nums">{product.batchCode}</p>
+              <p className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">Section</p>
+              <p className="mt-1 font-medium text-[#222222]">
+                {isAvailable ? 'Available Goods' : 'Pre-Order With Tabsah'}
+              </p>
             </div>
             <div className="pt-2 sm:pt-3 min-w-0">
               <p className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">
-                Expected Arrival
+                {isAvailable ? 'Availability' : 'Arrival Time'}
               </p>
               <p className="mt-1 font-medium text-[#E8005F]">
-                {formatArrivalDate(product.expectedArrivalDate)}
+                {isAvailable ? 'In stock in Nigeria' : 'Arrives in about 3 months'}
               </p>
             </div>
             <div className="pt-2 sm:pt-3 min-w-0">
-              <p className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">
-                Inspection Hub
-              </p>
+              <p className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">Lagos Hub</p>
               <p className="mt-1 font-medium text-[#222222]">Ikorodu, Lagos State</p>
             </div>
           </div>
         </div>
 
-        {/* Right: Sticky Editorial Purchase Module */}
+        {/* Right: Sticky Purchase Module */}
         <div className="lg:col-span-5 lg:sticky lg:top-24 min-w-0">
           <div className="flex flex-wrap items-center gap-3 mb-4">
-            {product.isPreOrderOpen ? (
-              <span className="inline-block bg-[#52005C] text-white text-[13px] tracking-[0.14em] uppercase font-semibold px-2.5 py-1">
-                Pre-Order
+            {!product.isPreOrderOpen ? (
+              <span className="inline-block bg-[#222222] text-white text-[13px] tracking-[0.14em] uppercase font-medium px-2.5 py-1">
+                Unavailable
+              </span>
+            ) : isAvailable ? (
+              <span className="inline-block bg-[#E8005F] text-white text-[13px] tracking-[0.14em] uppercase font-semibold px-2.5 py-1">
+                In Stock
               </span>
             ) : (
-              <span className="inline-block bg-[#222222] text-white text-[13px] tracking-[0.14em] uppercase font-medium px-2.5 py-1">
-                Batch Closed
+              <span className="inline-block bg-[#52005C] text-white text-[13px] tracking-[0.14em] uppercase font-semibold px-2.5 py-1">
+                Pre-Order
               </span>
             )}
             <span className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">
@@ -267,121 +269,48 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
             </div>
           )}
 
-          {/* Choose How to Pay Selector */}
-          <div className="mt-6 space-y-3">
-            <p className="text-[13px] tracking-[0.14em] uppercase font-semibold text-[#52005C]">
-              Choose how to pay
-            </p>
-            <div
-              role="radiogroup"
-              aria-label="Choose how to pay"
-              className="space-y-2.5"
-            >
-              {upfrontOptions.map((pct) => {
-                const isSelected = selectedUpfrontPct === pct;
-                const optionSplit = calculateDepositAndBalance(activeUnitPrice, pct);
-                const isFull = pct === 100;
-                const heading = isFull ? 'Pay in full' : `Pay ${pct}% now`;
-                const breakdown = isFull
-                  ? `${formatNaira(optionSplit.deposit)} now, nothing later`
-                  : `${formatNaira(optionSplit.deposit)} now, ${formatNaira(optionSplit.balance)} before delivery`;
-
-                return (
-                  <button
-                    key={pct}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => setSelectedUpfrontPct(pct)}
-                    className={`w-full px-4 py-3.5 border-2 text-left transition-colors cursor-pointer flex items-start justify-between gap-3 ${
-                      isSelected
-                        ? 'border-[#E8005F] bg-[#FFF1F6]'
-                        : 'border-[#F0D9E3] bg-white hover:border-[#52005C]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <span
-                        className={`block text-[13px] tracking-[0.11em] uppercase font-semibold ${
-                          isSelected ? 'text-[#E8005F]' : 'text-[#52005C]'
-                        }`}
-                      >
-                        {heading}
-                      </span>
-                      <span className="mt-1 block text-base text-[#222222] tabular-nums leading-snug">
-                        {breakdown}
-                      </span>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
-                        isSelected ? 'border-[#E8005F] bg-[#E8005F]' : 'border-[#C9B3BF] bg-white'
-                      }`}
-                    >
-                      {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Price & Calm Hairline Deposit Breakdown */}
-          <div className="mt-7 pt-6 pb-6 border-t border-b border-[#F0D9E3] space-y-4">
+          {/* Full Price Summary */}
+          <div className="mt-7 pt-6 pb-6 border-t border-b border-[#F0D9E3] space-y-3.5">
             <div className="flex items-baseline justify-between gap-4">
               <span className="text-[13px] tracking-[0.14em] uppercase text-[#666666]">
-                {selectedVariant ? `Full Price (${selectedVariant.label})` : 'Full Price'}
+                {selectedVariant ? `Price (${selectedVariant.label})` : 'Full Price'}
               </span>
               <span className="font-display text-4xl font-medium text-[#E8005F] tabular-nums">
                 {formatNaira(activeUnitPrice)}
               </span>
             </div>
 
-            <div className="flex items-baseline justify-between gap-4 text-base">
-              <span className="text-[#555555]">
-                {selectedUpfrontPct === 100
-                  ? 'Pay now (100% in full)'
-                  : `Pay now (${selectedUpfrontPct}% upfront)`}
-                {quantity > 1 ? ` · ${quantity} items` : ''}
-              </span>
-              <span className="text-lg font-semibold text-[#E8005F] tabular-nums">
-                {formatNaira(deposit)}
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-4 text-base">
-              <span className="text-[#555555]">Balance due before delivery</span>
-              <span className="text-lg font-semibold text-[#52005C] tabular-nums">
-                {balance === 0 ? `${formatNaira(0)} (nothing later)` : formatNaira(balance)}
-              </span>
-            </div>
-
-            <p className="text-sm text-[#555555]">
-              Your payment choice is saved to your bag and can still be changed at checkout.
-            </p>
+            {quantity > 1 && (
+              <div className="flex items-baseline justify-between gap-4 text-base">
+                <span className="text-[#555555]">Total for {quantity} items</span>
+                <span className="text-lg font-semibold text-[#222222] tabular-nums">
+                  {formatNaira(lineFullTotal)}
+                </span>
+              </div>
+            )}
 
             <div className="flex items-baseline justify-between gap-4 text-base pt-2 border-t border-[#F3E7EC]">
-              <span className="text-[#555555]">Expected arrival in Nigeria</span>
+              <span className="text-[#555555]">
+                {isAvailable ? 'Delivery' : 'Estimated arrival'}
+              </span>
               <span className="font-semibold text-[#222222]">
-                {formatArrivalDate(product.expectedArrivalDate)}
+                {isAvailable ? 'Ready in Nigeria now' : 'Arrives in about 3 months'}
               </span>
             </div>
           </div>
 
-          {/* Clear Pre-Order Notice Box */}
-          <div className="mt-6 bg-[#FFF1F6] border border-[#F0D9E3] p-5 space-y-2">
-            <p className="text-[13px] tracking-[0.16em] uppercase font-semibold text-[#52005C]">
-              Pre-Order Notice
-            </p>
-            <p className="text-base text-[#3D3D3D] leading-relaxed">
-              This item is a pre-order expected to arrive in Nigeria on{' '}
-              <strong className="font-semibold text-[#222222]">
-                {formatArrivalDate(product.expectedArrivalDate)}
-              </strong>
-              . Choose to pay 50%, 75%, or 100% upfront right here (and adjust anytime at checkout)
-              to secure your item in this batch. Any remaining balance is due before delivery once
-              stock arrives in Lagos.
-            </p>
-          </div>
+          {/* Pre-Order Notice Box (only for Pre-Order products) */}
+          {!isAvailable && (
+            <div className="mt-6 bg-[#FFF1F6] border border-[#F0D9E3] p-5 space-y-2">
+              <p className="text-[13px] tracking-[0.16em] uppercase font-semibold text-[#52005C]">
+                Pre-Order Information
+              </p>
+              <p className="text-base text-[#3D3D3D] leading-relaxed">
+                You pay the full price of the goods now. Shipping is not included. You will pay the
+                shipping fee when your goods arrive in Nigeria, before delivery.
+              </p>
+            </div>
+          )}
 
           {/* Quantity & Add to Cart */}
           <div className="mt-7 flex flex-col sm:flex-row items-stretch gap-3">
@@ -424,7 +353,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
                 <span>
                   {product.isPreOrderOpen
                     ? `Add to Cart (${formatNaira(lineFullTotal)})`
-                    : 'Pre-Order Closed'}
+                    : 'Unavailable'}
                 </span>
               )}
             </button>
@@ -432,7 +361,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
 
           {justAdded && (
             <div className="mt-4 flex items-center justify-between border border-[#F0D9E3] bg-[#FFF1F6] px-4 py-3 text-base">
-              <span className="text-[#222222]">Item added to your pre-order bag.</span>
+              <span className="text-[#222222]">Item added to your bag.</span>
               <button
                 type="button"
                 onClick={() => navigate({ page: 'cart' })}
@@ -468,14 +397,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
         </div>
       </div>
 
-      {/* Editorial Story & Specifications */}
+      {/* Product Story & Specifications */}
       <div className="mt-20 pt-14 border-t border-[#F0D9E3] grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16">
         <div className="lg:col-span-6">
           <p className="text-[13px] tracking-[0.18em] uppercase font-medium text-[#52005C] mb-2">
             Details
           </p>
           <h2 className="font-display text-3xl font-medium text-[#222222] mb-4">
-            About this object
+            About this item
           </h2>
           <p className="text-base text-[#4A4A4A] leading-relaxed">{product.description}</p>
         </div>
@@ -485,7 +414,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
             Specifications
           </p>
           <h2 className="font-display text-3xl font-medium text-[#222222] mb-4">
-            Material and dimensions
+            Key details
           </h2>
           <dl className="divide-y divide-[#EFE5EA] border-t border-b border-[#EFE5EA]">
             {product.specifications.map((spec) => (
@@ -498,14 +427,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({ productSlu
         </div>
       </div>
 
-      {/* Related Pre-Orders */}
+      {/* Related Products */}
       {relatedProducts.length > 0 && (
         <section className="mt-24 pt-16 border-t border-[#F0D9E3]">
           <p className="text-[13px] tracking-[0.2em] uppercase font-medium text-[#52005C] mb-2">
             You May Also Like
           </p>
           <h2 className="font-display text-3xl sm:text-4xl font-medium text-[#222222] mb-10">
-            More From Our Batches
+            {isAvailable ? 'More Available Goods' : 'More Pre-Order Items'}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-7 gap-y-14">
             {relatedProducts.map((item) => (
